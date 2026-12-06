@@ -176,6 +176,11 @@ body,
   pointer-events: none;
 }
 
+.scene-img-overlay {
+  opacity: 0;
+  transition: none;
+}
+
 .vfx-canvas {
   position: absolute;
   inset: 0;

@@ -7,6 +7,7 @@
       this.cameraEl = document.getElementById('diorama-camera');
       this.frameEl = document.getElementById('diorama-frame');
       this.sceneImg = document.getElementById('scene-img');
+      this.sceneImgOverlay = document.getElementById('scene-img-overlay');
       this.vfxCanvas = document.getElementById('vfx-canvas');
       this.vfxCtx = this.vfxCanvas.getContext('2d');
       this.pinLayer = document.getElementById('pin-layer');
@@ -191,6 +192,14 @@
       });
 
       this.sceneImg.src = instance.imageUrl;
+      if (instance.overlayImageUrl) {
+        this.sceneImgOverlay.src = instance.overlayImageUrl;
+        this.sceneImgOverlay.style.display = 'block';
+      } else {
+        this.sceneImgOverlay.removeAttribute('src');
+        this.sceneImgOverlay.style.display = 'none';
+        this.sceneImgOverlay.style.opacity = '0';
+      }
       instance.init((msg, level = 'info') => this.addLog(msg, level));
 
       this.paperBadgeEl.textContent = instance.badge;
@@ -407,6 +416,16 @@
           `scale(${this.camZoom.toFixed(3)})`;
 
         this.sceneImg.style.filter = this.activeScene.getImageFilter();
+
+        if (typeof this.activeScene.getOverlayStyle === 'function') {
+          const ov = this.activeScene.getOverlayStyle();
+          this.sceneImgOverlay.style.opacity = String(ov.opacity);
+          this.sceneImgOverlay.style.maskImage = ov.maskImage || 'none';
+          this.sceneImgOverlay.style.webkitMaskImage = ov.maskImage || 'none';
+          this.sceneImgOverlay.style.filter = this.activeScene.getImageFilter();
+        } else {
+          this.sceneImgOverlay.style.opacity = '0';
+        }
 
         this.syncCanvasSize();
         const cw = this.vfxCanvas.width;

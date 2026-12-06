@@ -1,4 +1,4 @@
-// PROJE 1: Sel ve Su Seviyesi İzleme Sahnesi (Düz JS — Doğrudan Düzenlenebilir)
+// PROJE 1: Sel ve Su Seviyesi İzleme Sahnesi (Piksel Hizalı Fotogerçekçi Yükselen Su Morph + Canlı VFX)
 window.IoTSim = window.IoTSim || {};
 
 window.IoTSim.FloodScene = class FloodScene {
@@ -9,6 +9,7 @@ window.IoTSim.FloodScene = class FloodScene {
     this.title = 'IoT Sel ve Su Seviyesi İstasyonu';
     this.paperRef = 'Pahuriray & Cerna (IJCSMC, 2025) • 44 Çalışma PRISMA İncelemesi';
     this.imageUrl = 'scenes/flood_3d.jpg';
+    this.overlayImageUrl = 'scenes/flood_3d_high.jpg';
 
     this.onLog = () => {};
     this.waterLevel = 1.45;
@@ -25,86 +26,6 @@ window.IoTSim.FloodScene = class FloodScene {
     this.rainSlider = null;
     this.waterValEl = null;
     this.rainValEl = null;
-
-    // Gerçek zamanlı ince dalgalı nehir suyu shader tamponu (192x128, 60 FPS)
-    this.wBufW = 192;
-    this.wBufH = 128;
-    this.wCanvas = document.createElement('canvas');
-    this.wCanvas.width = this.wBufW;
-    this.wCanvas.height = this.wBufH;
-    this.wCtx = this.wCanvas.getContext('2d');
-    this.wImgData = this.wCtx.createImageData(this.wBufW, this.wBufH);
-  }
-
-  /**
-   * Yüksek frekanslı gerçekçi nehir dalgası + Phong/Fresnel gece-alacakaranlık gölgelendiricisi.
-   * Büyük bulanık lekeler yerine flood_3d.jpg nehir dokusuna birebir uyan ince keskin dalgacıklar üretir.
-   */
-  renderWaterShader(elapsed, rise, rainRatio) {
-    const W = this.wBufW;
-    const H = this.wBufH;
-    const data = this.wImgData.data;
-    const turb = 0.45 + rise * 0.65 + rainRatio * 0.7;
-    const flow = elapsed * (2.6 + rise * 1.5);
-
-    for (let y = 0; y < H; y++) {
-      const ny = y / H;
-      const topFeather = Math.min(1, y / 8);
-      const baseAlpha = (0.70 + rise * 0.22) * topFeather;
-
-      for (let x = 0; x < W; x++) {
-        const nx = x / W;
-        // Yüksek frekanslı ince çapraz akan nehir dalgacıkları
-        const p1 = nx * 46.0 + ny * 34.0 - flow * 1.35;
-        const p2 = nx * 68.0 - ny * 48.0 - flow * 1.05;
-        const p3 = nx * 28.0 + ny * 62.0 - flow * 1.75;
-        const p4 = nx * 92.0 + ny * 74.0 - flow * 2.35;
-
-        const dhdx =
-          Math.cos(p1) * 0.36 +
-          Math.cos(p2) * 0.28 +
-          Math.cos(p3) * 0.20 +
-          Math.cos(p4) * 0.16;
-        const dhdy =
-          Math.cos(p1) * 0.26 -
-          Math.cos(p2) * 0.24 +
-          Math.cos(p3) * 0.34 +
-          Math.cos(p4) * 0.16;
-
-        const crest =
-          Math.sin(p1) * 0.38 +
-          Math.sin(p2) * 0.28 +
-          Math.sin(p3) * 0.22 +
-          Math.sin(p4) * 0.12;
-
-        // İnce keskin alacakaranlık parıltısı (büyük beyaz leke yapmaz!)
-        const lightDot = Math.max(0, dhdx * 0.52 - dhdy * 0.74 + 0.24);
-        const spec = Math.pow(lightDot, 8.5) * (0.65 + turb * 0.35);
-        const fresnel = 0.20 + (1 - ny) * 0.28;
-
-        const waveShade = Math.max(0, Math.min(1, 0.46 + crest * 0.30 * turb));
-        let r = 8 + waveShade * 15 + spec * 68 + fresnel * 9;
-        let g = 30 + waveShade * 44 + spec * 96 + fresnel * 24;
-        let b = 55 + waveShade * 68 + spec * 118 + fresnel * 42;
-
-        // Sadece yüksek taşkında ince beyaz köpük izleri
-        const foam = Math.max(0, crest * turb - 0.92) * 2.2;
-        if (foam > 0) {
-          r += foam * 95;
-          g += foam * 115;
-          b += foam * 125;
-        }
-
-        const idx = (y * W + x) * 4;
-        data[idx] = r > 255 ? 255 : r;
-        data[idx + 1] = g > 255 ? 255 : g;
-        data[idx + 2] = b > 255 ? 255 : b;
-        const a = Math.min(1, baseAlpha + spec * 0.12);
-        data[idx + 3] = Math.round(a * 255);
-      }
-    }
-    this.wCtx.putImageData(this.wImgData, 0, 0);
-    return this.wCanvas;
   }
 
   init(onLog) {
@@ -184,7 +105,7 @@ window.IoTSim.FloodScene = class FloodScene {
     ];
   }
 
-  // Sağ panel kontrolleri — buradaki HTML'i doğrudan düzenleyebilirsin!
+  // Sağ panel kontrolleri — doğrudan düzenleyebilirsin!
   renderControls(container) {
     container.innerHTML = `
       <div class="control-row">
@@ -244,9 +165,27 @@ window.IoTSim.FloodScene = class FloodScene {
     });
   }
 
+  /**
+   * Fotogerçekçi yüksek su görselini (flood_3d_high.jpg) su seviyesine göre
+   * alttan yukarı yumuşak geçişle ortaya çıkarır — sıfır yapay poligon!
+   */
+  getOverlayStyle() {
+    const rise = Math.max(0, Math.min(1, (this.waterLevel - 0.5) / 3.7));
+    if (rise <= 0.01) {
+      return { opacity: 0, maskImage: 'none' };
+    }
+    const opacity = Math.min(1, Math.pow(rise, 0.78));
+    const revealPct = (16 + rise * 48).toFixed(1);
+    const fadeEndPct = (40 + rise * 44).toFixed(1);
+    return {
+      opacity: opacity.toFixed(3),
+      maskImage: `linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,1) ${revealPct}%, rgba(0,0,0,0) ${fadeEndPct}%)`,
+    };
+  }
+
   update(dt) {
     if (this.autoFlood) {
-      this.waterLevel = Math.min(3.95, this.waterLevel + dt * 0.34);
+      this.waterLevel = Math.min(4.05, this.waterLevel + dt * 0.34);
       if (this.waterSlider) this.waterSlider.value = this.waterLevel.toFixed(2);
       if (this.waterValEl) this.waterValEl.textContent = `${this.waterLevel.toFixed(2)} m`;
     }
@@ -256,10 +195,10 @@ window.IoTSim.FloodScene = class FloodScene {
       d.y += dt * d.speed * (0.7 + rainFactor * 1.1);
       d.x -= dt * 0.14 * (0.6 + rainFactor);
       if (d.y > 0.92) {
-        if (Math.random() < rainFactor * 0.35 && d.x > 0.25 && d.x < 0.72) {
+        if (Math.random() < rainFactor * 0.38 && d.x > 0.25 && d.x < 0.78) {
           this.splashes.push({
             x: d.x,
-            y: 0.62 + Math.random() * 0.24,
+            y: 0.60 + Math.random() * 0.26,
             age: 0,
             maxAge: 0.45 + Math.random() * 0.25,
           });
@@ -299,192 +238,32 @@ window.IoTSim.FloodScene = class FloodScene {
   drawVfx(ctx, w, h, elapsed, activeStep) {
     const { drawGlowingArc, drawReticle, drawSoftGlow } = window.IoTSim.Vfx;
     const rise = Math.max(0, Math.min(1, (this.waterLevel - 0.5) / 3.7));
-    const rainRatio = this.rainfall / 120;
     const isCritical = this.waterLevel >= 3.2;
     const isWarn = this.waterLevel >= 2.4 && !isCritical;
 
-    // 1. TÜM NEHİRDE EŞZAMANLI YÜKSELEN GERÇEKÇİ SU (Ön Havza + Arka Kanal + Köprü Sağ Çıkışı!)
-    const lift = rise * h * 0.105;
-    const waveAmp = 1.3 + rise * 1.5 + rainRatio * 1.2;
-    const waterShaderCanvas = this.renderWaterShader(elapsed, rise, rainRatio);
-
-    const waveY = (t, seed) =>
-      Math.sin(elapsed * 4.2 + t * 18 + seed) * waveAmp +
-      Math.cos(elapsed * 2.8 - t * 12 + seed) * waveAmp * 0.4;
-
-    // --- BÖLGE 1: ARKA KANAL SUYU (Yatay kol ve kayaların arkasındaki nehir kısmı) ---
-    {
-      const bLift = lift * 0.75;
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(w * 0.422, h * 0.538 - bLift * 0.7);
-      ctx.lineTo(w * 0.515, h * 0.482 - bLift * 0.65);
-      ctx.lineTo(w * 0.590, h * 0.530 - bLift * 0.7);
-      ctx.lineTo(w * 0.562, h * 0.646 - lift * 0.46);
-      ctx.lineTo(w * 0.445, h * 0.602 - lift * 0.48);
-      ctx.closePath();
-      ctx.clip();
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(waterShaderCanvas, w * 0.41, h * 0.44 - bLift, w * 0.20, h * 0.24);
-      ctx.restore();
-    }
-
-    // --- BÖLGE 2: KÖPRÜ SAĞ ARKA SU ÇIKIŞI (Köprü beton ayağının sağındaki nehir kısmı) ---
-    {
-      const rLift = lift * 0.88;
-      const rBotL = { x: w * 0.705, y: h * 0.742 };
-      const rBotR = { x: w * 0.805, y: h * 0.678 };
-      const rSurfBack = { x: w * 0.735, y: h * 0.592 - rLift * 0.8 };
-      const rSurfR = { x: rBotR.x, y: rBotR.y - rLift };
-      const rSurfL = { x: rBotL.x, y: rBotL.y - rLift };
-      const rSurfPier = { x: w * 0.688, y: h * 0.655 - rLift * 0.85 };
-
-      if (rise > 0.04) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(rBotL.x, rBotL.y);
-        ctx.lineTo(rBotR.x, rBotR.y);
-        ctx.lineTo(rSurfR.x, rSurfR.y);
-        ctx.lineTo(rSurfL.x, rSurfL.y);
-        ctx.closePath();
-        const rDepth = ctx.createLinearGradient(0, rSurfR.y, 0, rBotL.y);
-        rDepth.addColorStop(0, 'rgba(10, 62, 96, 0.78)');
-        rDepth.addColorStop(1, 'rgba(5, 22, 40, 0.90)');
-        ctx.fillStyle = rDepth;
-        ctx.fill();
-        ctx.restore();
-      }
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(rSurfPier.x, rSurfPier.y);
-      ctx.lineTo(rSurfBack.x, rSurfBack.y);
-      ctx.lineTo(rSurfR.x, rSurfR.y);
-      ctx.lineTo(rSurfL.x, rSurfL.y);
-      ctx.closePath();
-      ctx.clip();
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(waterShaderCanvas, w * 0.675, rSurfBack.y - 12, w * 0.145, h * 0.18);
-      ctx.restore();
-    }
-
-    // --- BÖLGE 3: ANA ÖN NEHİR HAVZASI ---
-    const botL = { x: w * 0.278, y: h * 0.722 };
-    const botTip = { x: w * 0.498, y: h * 0.942 };
-    const botR = { x: w * 0.646, y: h * 0.800 };
-
-    const bankCreepX = rise * w * 0.030;
-    const surfL = { x: botL.x - bankCreepX, y: botL.y - lift };
-    const surfBackL = { x: w * 0.445 - bankCreepX * 0.5, y: h * 0.600 - lift * 0.48 };
-    const surfBackR = { x: w * 0.558, y: h * 0.646 - lift * 0.46 };
-    const surfPierIn = { x: w * 0.556, y: h * 0.718 - lift * 0.82 };
-    const surfPierOut = { x: botR.x, y: botR.y - lift * 0.95 };
-    const surfTip = { x: botTip.x, y: botTip.y - lift * 0.96 };
-
-    // Köprü ayağındaki su seviyesi ölçüm cetveli (1m / 2m / 3m / 4m)
+    // 1. Gerçekçi fotogerçekçi su yüzeyi üzerinde ince hareketli su parıltıları (sıfır yapay poligon!)
     ctx.save();
-    const gx = w * 0.576;
-    const gTop = h * 0.645;
-    const gBot = h * 0.782;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-    ctx.fillRect(gx - 4, gTop, 26, gBot - gTop);
-    const marks = [
-      { m: '4m', t: 0.10, col: '#ef4444' },
-      { m: '3m', t: 0.38, col: '#f59e0b' },
-      { m: '2m', t: 0.66, col: '#38bdf8' },
-      { m: '1m', t: 0.90, col: '#10b981' },
-    ];
-    ctx.font = 'bold 9px Consolas, monospace';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    for (const mk of marks) {
-      const my = gTop + (gBot - gTop) * mk.t;
-      ctx.fillStyle = mk.col;
-      ctx.fillRect(gx - 3, my - 1, 6, 2);
-      ctx.fillText(mk.m, gx + 5, my);
+    ctx.lineCap = 'round';
+    const shimmerAlpha = 0.14 + rise * 0.12;
+    const baseY = h * (0.76 - rise * 0.095);
+    for (let i = 0; i < 11; i++) {
+      const rx = w * (0.31 + ((i * 0.047 + elapsed * 0.018) % 0.31));
+      const ry = baseY + ((i % 4) - 1.5) * (h * 0.036) + Math.sin(elapsed * 2.4 + i) * 2.2;
+      const len = 18 + (i % 3) * 14;
+      ctx.strokeStyle = `rgba(186, 230, 253, ${(shimmerAlpha * (0.6 + Math.sin(elapsed * 3.1 + i * 1.7) * 0.4)).toFixed(3)})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.quadraticCurveTo(rx + len * 0.5, ry - 1.5, rx + len, ry + 0.5);
+      ctx.stroke();
     }
     ctx.restore();
 
-    const frontLeftPts = [];
-    const frontRightPts = [];
-    const bankPts = [];
-    const segs = 18;
-    for (let i = 0; i <= segs; i++) {
-      const t = i / segs;
-      frontLeftPts.push({
-        x: surfL.x + (surfTip.x - surfL.x) * t,
-        y: surfL.y + (surfTip.y - surfL.y) * t + waveY(t, 0.5),
-      });
-      frontRightPts.push({
-        x: surfTip.x + (surfPierOut.x - surfTip.x) * t,
-        y: surfTip.y + (surfPierOut.y - surfTip.y) * t + waveY(t, 2.3),
-      });
-      bankPts.push({
-        x: surfL.x + (surfBackL.x - surfL.x) * t + Math.sin(t * Math.PI) * (-7),
-        y: surfL.y + (surfBackL.y - surfL.y) * t + waveY(t, 4.1) * 0.6,
-      });
-    }
-
-    if (rise > 0.04) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(botL.x, botL.y);
-      ctx.lineTo(botTip.x, botTip.y);
-      ctx.lineTo(botR.x, botR.y);
-      for (let i = segs; i >= 0; i--) ctx.lineTo(frontRightPts[i].x, frontRightPts[i].y);
-      for (let i = segs; i >= 0; i--) ctx.lineTo(frontLeftPts[i].x, frontLeftPts[i].y);
-      ctx.closePath();
-
-      const depthGrad = ctx.createLinearGradient(0, surfL.y, 0, botTip.y);
-      depthGrad.addColorStop(0, 'rgba(9, 64, 98, 0.76)');
-      depthGrad.addColorStop(0.6, 'rgba(6, 36, 62, 0.84)');
-      depthGrad.addColorStop(1, 'rgba(4, 18, 34, 0.90)');
-      ctx.fillStyle = depthGrad;
-      ctx.fill();
-      ctx.restore();
-    }
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(bankPts[0].x, bankPts[0].y);
-    for (let i = 1; i <= segs; i++) ctx.lineTo(bankPts[i].x, bankPts[i].y);
-    ctx.lineTo(surfBackR.x, surfBackR.y);
-    ctx.lineTo(surfPierIn.x, surfPierIn.y);
-    ctx.lineTo(surfPierOut.x, surfPierOut.y);
-    for (let i = segs; i >= 0; i--) ctx.lineTo(frontRightPts[i].x, frontRightPts[i].y);
-    for (let i = segs; i >= 0; i--) ctx.lineTo(frontLeftPts[i].x, frontLeftPts[i].y);
-    ctx.closePath();
-    ctx.clip();
-
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    const minX = surfL.x - 14;
-    const minY = surfBackL.y - 16;
-    const boxW = surfPierOut.x - minX + 20;
-    const boxH = surfTip.y - minY + 24;
-    ctx.drawImage(waterShaderCanvas, minX, minY, boxW, boxH);
-    ctx.restore();
-
-    // Yumuşak kıyı ve köprü ayağı köpükleri
-    ctx.save();
-    for (let i = 1; i < segs; i += 2) {
-      const bp = bankPts[i];
-      const pulse = 0.55 + Math.sin(elapsed * 4.5 + i * 1.4) * 0.45;
-      drawSoftGlow(ctx, bp.x + 4, bp.y + 2, 9 * pulse + 4, 'rgba(203, 241, 255, 0.28)');
-    }
-    for (let i = 0; i <= 5; i++) {
-      const t = i / 5;
-      const px = surfPierIn.x + (surfPierOut.x - surfPierIn.x) * t;
-      const py = surfPierIn.y + (surfPierOut.y - surfPierIn.y) * t + Math.sin(elapsed * 5.2 + i) * 2;
-      drawSoftGlow(ctx, px, py, 8 + rise * 6, 'rgba(224, 242, 254, 0.34)');
-    }
-    ctx.restore();
-
-    // 2. Ultrasonik akustik sonar dalgaları (sensör ağzından canlı dalgalı su yüzeyine!)
+    // 2. Ultrasonik akustik sonar dalgaları (sensörden yükselen gerçek su yüzeyine!)
     const sx = w * 0.415;
     const sy = h * 0.608;
-    const liveWaterUnderSensorY = h * 0.748 - lift * 0.90 + Math.sin(elapsed * 3.8) * waveAmp * 0.5;
-    const span = Math.max(14, liveWaterUnderSensorY - sy);
+    const liveWaterY = h * (0.745 - rise * 0.108);
+    const span = Math.max(12, liveWaterY - sy);
 
     ctx.save();
     for (let i = 0; i < 4; i++) {
@@ -492,12 +271,12 @@ window.IoTSim.FloodScene = class FloodScene {
       const py = sy + p * span;
       ctx.strokeStyle = isCritical ? '#f87171' : '#2dd4bf';
       ctx.globalAlpha = (1 - p) * 0.88;
-      ctx.lineWidth = 2.1;
+      ctx.lineWidth = 2.0;
       ctx.beginPath();
-      ctx.ellipse(sx, py, 7 + p * 32, 2.5 + p * 10, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx, py, 6 + p * 30, 2.2 + p * 9.5, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
-    drawSoftGlow(ctx, sx, liveWaterUnderSensorY, 24, isCritical ? 'rgba(239,68,68,0.40)' : 'rgba(45,212,191,0.40)');
+    drawSoftGlow(ctx, sx, liveWaterY, 24, isCritical ? 'rgba(239,68,68,0.38)' : 'rgba(45,212,191,0.38)');
     ctx.restore();
 
     // 3. IP65 PCB LED ve siren parıltısı
@@ -532,7 +311,7 @@ window.IoTSim.FloodScene = class FloodScene {
     );
     drawSoftGlow(ctx, w * 0.818, h * 0.115, 22, isCritical ? 'rgba(239,68,68,0.6)' : 'rgba(56,189,248,0.55)');
 
-    // 5. Eğik yağmur çizgileri ve su sıçramaları
+    // 5. Eğik yağmur çizgileri ve su yüzeyi sıçrama halkaları
     const rainAlpha = Math.min(0.62, (this.rainfall / 120) * 0.62);
     if (rainAlpha > 0.03) {
       ctx.save();
@@ -552,15 +331,16 @@ window.IoTSim.FloodScene = class FloodScene {
 
       for (const sp of this.splashes) {
         const p = sp.age / sp.maxAge;
-        ctx.strokeStyle = `rgba(186, 230, 253, ${(1 - p) * 0.55})`;
+        ctx.strokeStyle = `rgba(186, 230, 253, ${(1 - p) * 0.52})`;
         ctx.lineWidth = 1.1;
         ctx.beginPath();
-        ctx.ellipse(sp.x * w, sp.y * h, 4 + p * 14, 1.5 + p * 4.5, 0, 0, Math.PI * 2);
+        ctx.ellipse(sp.x * w, sp.y * h, 3.5 + p * 13, 1.3 + p * 4.2, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
       ctx.restore();
     }
 
+    // 6. Aktif kurulum adımı hedef halkası
     const stepInfo = this.getSteps().find((s) => s.step === activeStep);
     if (stepInfo && activeStep > 0) {
       drawReticle(ctx, stepInfo.focusX * w, stepInfo.focusY * h, this.accentHex, elapsed);
