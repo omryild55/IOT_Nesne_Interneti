@@ -8,10 +8,10 @@ Tüm sunumlar web uygulamasındaki karanlık stüdyo 3D tarzıyla birebir uyumlu
 
 | Dosya | İçerik | Slayt |
 |---|---|---|
-| `sunumlar/Uygulama_Tum_Makaleler_Omer_Yildirim.pptx` | **3 makalenin tamamı sırasıyla** (Kapak + Karşılaştırma + Sel + Deprem + Yangın + Afet Yaşam Döngüsü) | 16 |
-| `sunumlar/Uygulama_1_Omer_Yildirim.pptx` | Makale 1: IoT Tabanlı Sel ve Su Seviyesi İzleme (Pahuriray & Cerna, 2025) | 5 |
-| `sunumlar/Uygulama_2_Omer_Yildirim.pptx` | Makale 2: Dağıtık Deprem Erken Uyarı — PLUM (Prasanna vd., 2022) | 5 |
-| `sunumlar/Uygulama_3_Omer_Yildirim.pptx` | Makale 3: Ultra Düşük Güçlü Orman Yangını Ağı — LoRa/LTE (Khan, 2023) | 5 |
+| `sunumlar/Uygulama_Tum_Makaleler_Omer_Yildirim.pptx` | **3 makalenin tamamı sırasıyla** (Fotoğraflı malzeme kataloğu + yakın çekim adım adım kurulum + aktif afet senaryoları + grafikler) | 24 |
+| `sunumlar/Uygulama_1_Omer_Yildirim.pptx` | Makale 1: IoT Tabanlı Sel ve Su Seviyesi İzleme (Pahuriray & Cerna, 2025) | 8 |
+| `sunumlar/Uygulama_2_Omer_Yildirim.pptx` | Makale 2: Dağıtık Deprem Erken Uyarı — PLUM (Prasanna vd., 2022) | 8 |
+| `sunumlar/Uygulama_3_Omer_Yildirim.pptx` | Makale 3: Ultra Düşük Güçlü Orman Yangını Ağı — LoRa/LTE + İHA (Khan, 2023) | 8 |
 
 > **Ödev Dosya Adı Notu:** Ders ekranı `Uygulama_<No>_<Ad_Soyad>.pptx` biçiminde `<No>` yerine öğrenci numarası istiyorsa yüklemeden önce ilgili dosyanın adını yeniden adlandırabilirsiniz.
 
