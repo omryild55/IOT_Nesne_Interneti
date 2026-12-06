@@ -20,6 +20,19 @@ window.IoTSim.WildfireScene = class WildfireScene {
     this.autoDelaySec = 5;
     this.windSpeed = 16;
 
+    // Çoklu düğüm yangın durumu ve sıralı İHA söndürme kuyruğu
+    this.dugumYogunluklari = [0, 0, 0, 0, 0, 0];
+    this.sondurulmusDugumler = [false, false, false, false, false, false];
+    this.yayilmaSayaci = 0;
+    this.ihaHedefKuyrugu = [];
+    this.aktifHedefDugum = null;
+    this.hedefKilitlendi = false;
+
+    // Sinyal onay durumu
+    this.sondurmeOnayiBekleniyor = false;
+    this.sondurmeSinyaliSayaci = 0;
+    this.sonSondurulenDugum = null;
+
     // İtfaiye Söndürme İHA durumları: 'idle' | 'dispatched' | 'extinguishing' | 'returning'
     this.droneState = 'idle';
     this.droneX = 0.914;
@@ -56,6 +69,18 @@ window.IoTSim.WildfireScene = class WildfireScene {
     this.smokePuffs = [];
     this.embers = [];
     this.waterDrops = [];
+    this.dugumYogunluklari = [0, 0, 0, 0, 0, 0];
+    this.sondurulmusDugumler = [false, false, false, false, false, false];
+    this.yayilmaSayaci = 0;
+    this.ihaHedefKuyrugu = [];
+    this.aktifHedefDugum = null;
+    this.hedefKilitlendi = false;
+    this.sondurmeOnayiBekleniyor = false;
+    this.sondurmeSinyaliSayaci = 0;
+    this.sonSondurulenDugum = null;
+    this.fireActive = false;
+    this.fireIntensity = 0;
+    this.fireDuration = 0;
     this.droneState = 'idle';
     this.droneX = this.towerX;
     this.droneY = this.towerY;
@@ -127,22 +152,108 @@ window.IoTSim.WildfireScene = class WildfireScene {
     ];
   }
 
+  yananDugumleriGetir() {
+    const liste = [];
+    for (let i = 0; i < this.dugumYogunluklari.length; i++) {
+      if (this.dugumYogunluklari[i] > 0.02 && !this.sondurulmusDugumler[i]) {
+        liste.push(i);
+      }
+    }
+    return liste;
+  }
+
+  sondurmeSinyaliniIsle(dt, hedefIdx) {
+    if (!this.sondurmeOnayiBekleniyor) return false;
+
+    const [fx, fy] = this.hexNodes[hedefIdx];
+    this.droneX = fx;
+    this.droneY = fy - 0.145;
+    this.dugumYogunluklari[hedefIdx] = 0;
+    this.sondurulmusDugumler[hedefIdx] = true;
+
+    this.sondurmeSinyaliSayaci += dt;
+    if (this.sondurmeSinyaliSayaci >= 0.55) {
+      this.sondurmeOnayiBekleniyor = false;
+      this.sondurmeSinyaliSayaci = 0;
+      this.sonSondurulenDugum = hedefIdx;
+      this.aktifHedefDugum = null;
+      this.hedefKilitlendi = false;
+
+      this.onLog(
+        `[SÖNDÜ SİNYALİ ONAYLANDI] Düğüm #${hedefIdx + 1} söndürüldü ve kilitlendi! Sıradaki hedef kontrol ediliyor...`,
+        'ok'
+      );
+
+      if (this.yananDugumleriGetir().length === 0) {
+        this.fireActive = false;
+        this.fireIntensity = 0;
+      }
+      this.siradakiHedefeGec();
+    }
+    return true;
+  }
+
+  siradakiHedefeGec() {
+    if (this.sondurmeOnayiBekleniyor) return false;
+
+    while (this.ihaHedefKuyrugu.length > 0) {
+      const aday = this.ihaHedefKuyrugu.shift();
+      if (this.dugumYogunluklari[aday] > 0.02 && !this.sondurulmusDugumler[aday]) {
+        this.aktifHedefDugum = aday;
+        this.fireNodeIdx = aday;
+        this.droneProgress = 0;
+        this.hedefKilitlendi = false;
+        this.droneState = 'dispatched';
+        this.onLog(`İHA sıradaki yanan Düğüm #${aday + 1} koordinatına yöneliyor!`, 'warn');
+        return true;
+      }
+    }
+
+    this.aktifHedefDugum = null;
+    this.hedefKilitlendi = false;
+    this.fireActive = false;
+    this.fireIntensity = 0;
+    this.droneState = 'returning';
+    this.droneProgress = 0;
+    this.onLog('Kuyruktaki tüm yangınlar söndürüldü ve onaylandı! İHA üsse dönüyor.', 'ok');
+    return false;
+  }
+
   dispatchDrone() {
-    if (!this.fireActive && this.fireIntensity <= 0.05) {
+    if (this.sondurmeOnayiBekleniyor) return;
+
+    const yananlar = this.yananDugumleriGetir();
+    if (yananlar.length === 0 && !this.fireActive && this.fireIntensity <= 0.05) {
       this.onLog('Aktif yangın yok — önce Duman/Alev Testi başlatın.', 'info');
       return;
     }
-    if (this.droneState === 'dispatched' || this.droneState === 'extinguishing') return;
-    this.droneState = 'dispatched';
-    this.droneProgress = 0;
-    this.droneX = this.towerX;
-    this.droneY = this.towerY;
-    this.onLog(`İtfaiye Söndürme İHA'sı havalandı! Düğüm #${this.fireNodeIdx + 1} koordinatına yöneliyor...`, 'warn');
+
+    if (this.droneState === 'idle' || this.droneState === 'returning') {
+      this.ihaHedefKuyrugu = [...yananlar];
+      if (this.ihaHedefKuyrugu.length === 0 && !this.sondurulmusDugumler[this.fireNodeIdx]) {
+        this.ihaHedefKuyrugu.push(this.fireNodeIdx);
+      }
+      this.droneX = this.towerX;
+      this.droneY = this.towerY;
+      this.onLog(
+        `İtfaiye İHA'sı kalktı! ${this.ihaHedefKuyrugu.length} yanan düğüm sırayla söndürülecek.`,
+        'warn'
+      );
+      this.siradakiHedefeGec();
+      return;
+    }
+
+    for (const idx of yananlar) {
+      if (
+        idx !== this.aktifHedefDugum &&
+        !this.sondurulmusDugumler[idx] &&
+        !this.ihaHedefKuyrugu.includes(idx)
+      ) {
+        this.ihaHedefKuyrugu.push(idx);
+      }
+    }
   }
 
-  // =========================================================================
-  // SAĞ PANEL KONTROLLERİ — Buradaki HTML/butonları kaydedip F5 ile anında gör!
-  // =========================================================================
   renderControls(container) {
     container.innerHTML = `
       <div class="control-row">
@@ -183,7 +294,6 @@ window.IoTSim.WildfireScene = class WildfireScene {
         <input id="wf-wind-slider" type="range" min="0" max="55" step="1" value="${this.windSpeed}" />
       </div>
 
-      <!-- İHA ile Söndür butonunu buradan istediğin gibi düzenleyip gizleyebilirsin -->
       <div class="btn-grid-2">
         <button id="wf-btn-fire" class="btn danger" type="button">Duman/Alev Testi</button>
         <button id="wf-btn-extinguish" class="btn primary" type="button">İHA ile Söndür</button>
@@ -233,7 +343,7 @@ window.IoTSim.WildfireScene = class WildfireScene {
       autoOn.classList.remove('active');
       autoLabel.textContent = 'Manuel';
       delayRow.style.display = 'none';
-      this.onLog('Manuel mod: Sen "İHA ile Söndür" butonuna basmadan İHA kalkmaz.', 'info');
+      this.onLog('Manuel mod: İHA çağırmazsan yangın diğer ağaçlara sıçrayacak!', 'warn');
     });
 
     delaySlider.addEventListener('input', () => {
@@ -247,92 +357,185 @@ window.IoTSim.WildfireScene = class WildfireScene {
       windVal.textContent = `${this.windSpeed} km/sa`;
     });
 
-    container.querySelector('#wf-btn-fire').addEventListener('click', () => {
+container.querySelector('#wf-btn-fire').addEventListener('click', () => {
+      const mevcutYananlar = this.yananDugumleriGetir();
+      if (this.fireActive || mevcutYananlar.length > 0 || this.droneState !== 'idle') {
+        this.onLog(
+          'Yangın/test zaten çalışıyor! Üst üste basma, mevcut durumu takip et veya İHA ile söndür.',
+          'warn'
+        );
+        return;
+      }
+
+      this.sondurulmusDugumler = [false, false, false, false, false, false];
+      this.sondurmeOnayiBekleniyor = false;
+      this.sondurmeSinyaliSayaci = 0;
+
       this.fireNodeIdx = (this.fireNodeIdx + 1) % 6;
       this.fireActive = true;
       this.fireDuration = 0;
-      this.fireIntensity = Math.max(this.fireIntensity, 0.2);
+      this.yayilmaSayaci = 0;
+      this.dugumYogunluklari[this.fireNodeIdx] = Math.max(this.dugumYogunluklari[this.fireNodeIdx], 0.25);
+      this.fireIntensity = Math.max(this.fireIntensity, 0.25);
       if (this.droneState === 'returning') this.droneState = 'idle';
       this.onLog(
         `Düğüm #${this.fireNodeIdx + 1} duman + ani sıcaklık algıladı! LoRa → Merkez → SIM7000 LTE → İtfaiye!`,
         'critical'
       );
     });
-
     container.querySelector('#wf-btn-extinguish').addEventListener('click', () => {
       this.dispatchDrone();
     });
   }
 
   update(dt, elapsed) {
-    const [fx, fy] = this.hexNodes[this.fireNodeIdx];
-    const hoverX = fx;
-    const hoverY = fy - 0.145;
+    const yananlar = this.yananDugumleriGetir();
+    const aktifYanginVar = yananlar.length > 0 || this.fireActive;
+    const dronMudahalede = this.droneState !== 'idle' || this.sondurmeOnayiBekleniyor;
 
-    if (this.fireActive) {
+    if (aktifYanginVar && this.droneState !== 'returning') {
       this.fireDuration += dt;
-      if (this.droneState !== 'extinguishing') {
-        this.fireIntensity = Math.min(1, this.fireIntensity + dt * 0.55);
+
+      if (!dronMudahalede) {
+        this.yayilmaSayaci += dt;
       }
+
+      for (let i = 0; i < this.dugumYogunluklari.length; i++) {
+        if (this.sondurulmusDugumler[i]) {
+          this.dugumYogunluklari[i] = 0;
+          continue;
+        }
+        const buHedefSonduruluyor = this.droneState === 'extinguishing' && this.aktifHedefDugum === i;
+        if (this.dugumYogunluklari[i] > 0 && !buHedefSonduruluyor) {
+          this.dugumYogunluklari[i] = Math.min(1, this.dugumYogunluklari[i] + dt * 0.42);
+        }
+      }
+
+      const ruzgarSuresiniHesapla = () => {
+        if (this.windSpeed >= 38) return 3.0;
+        if (this.windSpeed >= 20) return 4.0;
+        return 5.0;
+      };
+      const yayilmaAraligi = ruzgarSuresiniHesapla();
+
+      if (!dronMudahalede && this.yayilmaSayaci >= yayilmaAraligi) {
+        this.yayilmaSayaci = 0;
+        const guncelYananlar = this.yananDugumleriGetir();
+        if (guncelYananlar.length > 0 && guncelYananlar.length < 6) {
+          let hedefAday = -1;
+          let kaynakDugum = guncelYananlar[guncelYananlar.length - 1];
+
+          for (const kaynak of guncelYananlar) {
+            const komsular = [(kaynak + 1) % 6, (kaynak + 5) % 6];
+            for (const k of komsular) {
+              if (!this.sondurulmusDugumler[k] && this.dugumYogunluklari[k] <= 0.02) {
+                hedefAday = k;
+                kaynakDugum = kaynak;
+                break;
+              }
+            }
+            if (hedefAday !== -1) break;
+          }
+
+          if (hedefAday === -1) {
+            for (let aday = 0; aday < 6; aday++) {
+              if (!this.sondurulmusDugumler[aday] && this.dugumYogunluklari[aday] <= 0.02) {
+                hedefAday = aday;
+                break;
+              }
+            }
+          }
+
+          if (hedefAday !== -1) {
+            this.dugumYogunluklari[hedefAday] = 0.25;
+            this.onLog(
+              `FELAKET YAYILIMI (${yayilmaAraligi} sn aralık)! Yangın Düğüm #${kaynakDugum + 1} üzerinden Düğüm #${hedefAday + 1} ağacına sıçradı! (Toplam ${this.yananDugumleriGetir().length}/6 yanıyor)`,
+              'critical'
+            );
+          }
+        }
+      }
+
+      const toplamYogunluk = this.dugumYogunluklari.reduce((acc, v) => acc + v, 0);
+      this.fireIntensity = Math.min(1, toplamYogunluk / 1.4);
+
       if (this.autoRespond && this.droneState === 'idle' && this.fireDuration >= this.autoDelaySec) {
         this.dispatchDrone();
       }
+    } else {
+      this.fireIntensity = 0;
     }
 
-    if (this.droneState === 'dispatched') {
-      this.droneProgress = Math.min(1, this.droneProgress + dt * 0.55);
-      const ease = 1 - Math.pow(1 - this.droneProgress, 3);
-      this.droneX = this.towerX + (hoverX - this.towerX) * ease;
-      const arcLift = Math.sin(this.droneProgress * Math.PI) * 0.08;
-      this.droneY = this.towerY + (hoverY - this.towerY) * ease - arcLift;
+    const hedefIdx = this.aktifHedefDugum !== null ? this.aktifHedefDugum : this.fireNodeIdx;
+    const [fx, fy] = this.hexNodes[hedefIdx];
+    const hoverX = fx;
+    const hoverY = fy - 0.145;
 
-      if (this.droneProgress >= 1) {
+    if (this.droneState === 'dispatched') {
+      this.droneProgress = Math.min(1, this.droneProgress + dt * 0.65);
+      const ease = 1 - Math.pow(1 - this.droneProgress, 3);
+      this.droneX = this.droneX + (hoverX - this.droneX) * Math.min(1, dt * 6) * (0.35 + ease * 0.65);
+      const arcLift = Math.sin(this.droneProgress * Math.PI) * 0.06;
+      this.droneY = this.droneY + (hoverY - arcLift - this.droneY) * Math.min(1, dt * 6) * (0.35 + ease * 0.65);
+
+      const mesafe = Math.hypot(hoverX - this.droneX, hoverY - this.droneY);
+      if (this.droneProgress >= 1 || mesafe < 0.015) {
+        this.droneX = hoverX;
+        this.droneY = hoverY;
         this.droneState = 'extinguishing';
-        this.onLog(`İHA Düğüm #${this.fireNodeIdx + 1} üzerinde kilitlendi! Basınçlı su/köpük püskürtülüyor...`, 'ok');
+        if (!this.hedefKilitlendi) {
+          this.hedefKilitlendi = true;
+          this.onLog(`İHA Düğüm #${hedefIdx + 1} üzerinde kilitlendi! Su/köpük püskürtülüyor...`, 'ok');
+        }
       }
     } else if (this.droneState === 'extinguishing') {
-      this.droneX = hoverX + Math.sin(elapsed * 4.2) * 0.006;
-      this.droneY = hoverY + Math.cos(elapsed * 5.0) * 0.004;
+      if (!this.sondurmeSinyaliniIsle(dt, hedefIdx)) {
+        this.droneX = hoverX + Math.sin(elapsed * 4.2) * 0.006;
+        this.droneY = hoverY + Math.cos(elapsed * 5.0) * 0.004;
 
-      for (let i = 0; i < 6; i++) {
-        this.waterDrops.push({
-          x: this.droneX + (Math.random() - 0.5) * 0.012,
-          y: this.droneY + 0.015,
-          vx: (Math.random() - 0.5) * 0.032 + (this.windSpeed / 55) * 0.015,
-          vy: 0.24 + Math.random() * 0.09,
-          age: 0,
-          maxAge: 0.58 + Math.random() * 0.14,
-          size: 2.0 + Math.random() * 2.2,
-        });
-      }
+        for (let i = 0; i < 6; i++) {
+          this.waterDrops.push({
+            x: this.droneX + (Math.random() - 0.5) * 0.012,
+            y: this.droneY + 0.015,
+            vx: (Math.random() - 0.5) * 0.032 + (this.windSpeed / 55) * 0.015,
+            vy: 0.24 + Math.random() * 0.09,
+            age: 0,
+            maxAge: 0.58 + Math.random() * 0.14,
+            size: 2.0 + Math.random() * 2.2,
+          });
+        }
 
-      if (this.smokePuffs.length < 65 && Math.random() < 0.85) {
-        this.smokePuffs.push({
-          x: fx + (Math.random() - 0.5) * 0.03,
-          y: fy + 0.005,
-          vx: (this.windSpeed / 55) * 0.055 + (Math.random() - 0.5) * 0.025,
-          vy: -0.045 - Math.random() * 0.035,
-          r: 12 + Math.random() * 14,
-          age: 0,
-          maxAge: 1.8 + Math.random() * 0.9,
-          isSteam: true,
-        });
-      }
+        if (this.smokePuffs.length < 75 && Math.random() < 0.85) {
+          this.smokePuffs.push({
+            x: fx + (Math.random() - 0.5) * 0.03,
+            y: fy + 0.005,
+            vx: (this.windSpeed / 55) * 0.055 + (Math.random() - 0.5) * 0.025,
+            vy: -0.045 - Math.random() * 0.035,
+            r: 12 + Math.random() * 14,
+            age: 0,
+            maxAge: 1.8 + Math.random() * 0.9,
+            isSteam: true,
+          });
+        }
 
-      this.fireIntensity = Math.max(0, this.fireIntensity - dt * 0.27);
-      if (this.fireIntensity <= 0.01) {
-        this.fireIntensity = 0;
-        this.fireActive = false;
-        this.droneState = 'returning';
-        this.droneProgress = 0;
-        this.onLog('Yangın tamamen söndürüldü! Soğutma tamamlandı, İHA üsse dönüyor (Düğüm 0,36 mA uykuda).', 'ok');
+        this.dugumYogunluklari[hedefIdx] = Math.max(0, this.dugumYogunluklari[hedefIdx] - dt * 0.34);
+
+        if (this.dugumYogunluklari[hedefIdx] <= 0.001) {
+          this.dugumYogunluklari[hedefIdx] = 0;
+          this.sondurmeOnayiBekleniyor = true;
+          this.sondurmeSinyaliSayaci = 0;
+          this.onLog(
+            `Düğüm #${hedefIdx + 1} alevi sıfırlandı. Düğümden 'SÖNDÜ' sinyali bekleniyor...`,
+            'info'
+          );
+        }
       }
     } else if (this.droneState === 'returning') {
       this.droneProgress = Math.min(1, this.droneProgress + dt * 0.5);
       const ease = this.droneProgress * this.droneProgress * (3 - 2 * this.droneProgress);
-      this.droneX = hoverX + (this.towerX - hoverX) * ease;
+      this.droneX = this.droneX + (this.towerX - this.droneX) * Math.min(1, dt * 5) * (0.3 + ease * 0.7);
       const arcLift = Math.sin(this.droneProgress * Math.PI) * 0.07;
-      this.droneY = hoverY + (this.towerY - hoverY) * ease - arcLift;
+      this.droneY = this.droneY + (this.towerY - arcLift - this.droneY) * Math.min(1, dt * 5) * (0.3 + ease * 0.7);
       if (this.droneProgress >= 1) {
         this.droneState = 'idle';
         this.droneX = this.towerX;
@@ -340,40 +543,45 @@ window.IoTSim.WildfireScene = class WildfireScene {
       }
     }
 
-    const f = this.fireIntensity;
-    const targetTemp = 24.5 + f * (59.5 + Math.sin(elapsed * 3.5) * 2.4);
-    const targetSmoke = 22 + f * 475;
-    const targetCo2 = 415 + f * 1040;
-    const targetHum = 52 - f * 34 + (this.droneState === 'extinguishing' ? 18 : 0);
+    const yananSayisi = this.yananDugumleriGetir().length;
+    const felaketCarpani = Math.min(2.2, Math.max(this.fireIntensity, yananSayisi * 0.45));
+    const targetTemp = 24.5 + felaketCarpani * (42 + Math.sin(elapsed * 3.5) * 2.4);
+    const targetSmoke = 22 + felaketCarpani * 360;
+    const targetCo2 = 415 + felaketCarpani * 780;
+    const targetHum = 52 - Math.min(35, felaketCarpani * 18) + (this.droneState === 'extinguishing' ? 16 : 0);
 
     this.tempC += (targetTemp - this.tempC) * Math.min(1, dt * 3.2);
     this.smokePpm += (targetSmoke - this.smokePpm) * Math.min(1, dt * 3.2);
     this.co2Ppm += (targetCo2 - this.co2Ppm) * Math.min(1, dt * 3.0);
     this.humidityPct += (targetHum - this.humidityPct) * Math.min(1, dt * 2.5);
 
-    if (f > 0.06) {
-      const windX = (this.windSpeed / 55) * 0.095;
-      if (this.smokePuffs.length < 65 && Math.random() < 0.72 * f) {
-        this.smokePuffs.push({
-          x: fx + (Math.random() - 0.5) * 0.018,
-          y: fy - 0.025 * f,
-          vx: windX + (Math.random() - 0.5) * 0.014,
-          vy: -0.055 - Math.random() * 0.035,
-          r: 10 + Math.random() * 11 * f,
-          age: 0,
-          maxAge: 2.3 + Math.random() * 1.2,
-          isSteam: false,
-        });
-      }
-      if (this.embers.length < 45 && Math.random() < 0.85 * f) {
-        this.embers.push({
-          x: fx + (Math.random() - 0.5) * 0.024,
-          y: fy + 0.005,
-          vx: windX * 1.35 + (Math.random() - 0.5) * 0.03,
-          vy: -0.085 - Math.random() * 0.06,
-          age: 0,
-          maxAge: 0.9 + Math.random() * 0.8,
-        });
+    for (let i = 0; i < this.dugumYogunluklari.length; i++) {
+      const yogunluk = this.dugumYogunluklari[i];
+      if (yogunluk > 0.05 && !this.sondurulmusDugumler[i]) {
+        const [nx, ny] = this.hexNodes[i];
+        const windX = (this.windSpeed / 55) * 0.095;
+        if (this.smokePuffs.length < 75 && Math.random() < 0.65 * yogunluk) {
+          this.smokePuffs.push({
+            x: nx + (Math.random() - 0.5) * 0.018,
+            y: ny - 0.025 * yogunluk,
+            vx: windX + (Math.random() - 0.5) * 0.014,
+            vy: -0.055 - Math.random() * 0.035,
+            r: 10 + Math.random() * 11 * yogunluk,
+            age: 0,
+            maxAge: 2.3 + Math.random() * 1.2,
+            isSteam: false,
+          });
+        }
+        if (this.embers.length < 65 && Math.random() < 0.8 * yogunluk) {
+          this.embers.push({
+            x: nx + (Math.random() - 0.5) * 0.024,
+            y: ny + 0.005,
+            vx: windX * 1.35 + (Math.random() - 0.5) * 0.03,
+            vy: -0.085 - Math.random() * 0.06,
+            age: 0,
+            maxAge: 0.9 + Math.random() * 0.8,
+          });
+        }
       }
     }
 
@@ -512,12 +720,15 @@ window.IoTSim.WildfireScene = class WildfireScene {
     drawSoftGlow(ctx, -12, -4, 14, strobe ? 'rgba(239, 68, 68, 0.95)' : 'rgba(59, 130, 246, 0.3)');
     drawSoftGlow(ctx, 12, -4, 14, strobe ? 'rgba(59, 130, 246, 0.3)' : 'rgba(56, 189, 248, 0.95)');
 
+    const hedefNo = this.aktifHedefDugum !== null ? `#${this.aktifHedefDugum + 1}` : '';
     const tag =
       this.droneState === 'extinguishing'
-        ? 'İHA • SU/KÖPÜK MÜDAHALESİ'
+        ? this.sondurmeOnayiBekleniyor
+          ? `İHA ${hedefNo} SİNYAL BEKLİYOR`
+          : `İHA ${hedefNo} SÖNDÜRÜYOR`
         : this.droneState === 'returning'
           ? 'İHA • ÜSSE DÖNÜYOR'
-          : 'İTFAİYE İHA • YÖNELİYOR';
+          : `İTFAİYE İHA ${hedefNo} • UÇUYOR`;
     ctx.font = 'bold 11px "Segoe UI", sans-serif';
     const tw = ctx.measureText(tag).width + 14;
     ctx.fillStyle = 'rgba(10, 16, 30, 0.88)';
@@ -555,7 +766,8 @@ window.IoTSim.WildfireScene = class WildfireScene {
     ctx.restore();
 
     this.hexNodes.forEach(([nx, ny], idx) => {
-      const isAlert = this.fireIntensity > 0.05 && idx === this.fireNodeIdx;
+      const yogunluk = this.dugumYogunluklari[idx];
+      const isAlert = yogunluk > 0.05 && !this.sondurulmusDugumler[idx];
       drawGlowingArc(
         ctx,
         nx * w,
@@ -578,7 +790,8 @@ window.IoTSim.WildfireScene = class WildfireScene {
       );
     });
 
-    const alertLink = this.fireIntensity > 0.05 || this.droneState !== 'idle';
+    const herhangiYanan = this.yananDugumleriGetir().length > 0;
+    const alertLink = herhangiYanan || this.droneState !== 'idle';
     drawGlowingArc(
       ctx,
       this.gwX * w,
@@ -586,13 +799,13 @@ window.IoTSim.WildfireScene = class WildfireScene {
       this.towerX * w,
       this.towerY * h,
       h * 0.055,
-      this.fireIntensity > 0.05 ? '#ef4444' : '#38bdf8',
+      herhangiYanan ? '#ef4444' : '#38bdf8',
       elapsed,
       alertLink ? 1.5 : 0.55,
       alertLink ? 3 : 2,
       0.85
     );
-    drawSoftGlow(ctx, this.towerX * w, this.towerY * h, 24, this.fireIntensity > 0.05 ? 'rgba(239,68,68,0.65)' : 'rgba(56,189,248,0.55)');
+    drawSoftGlow(ctx, this.towerX * w, this.towerY * h, 24, herhangiYanan ? 'rgba(239,68,68,0.65)' : 'rgba(56,189,248,0.55)');
 
     for (const p of this.smokePuffs) {
       const k = p.age / p.maxAge;
@@ -607,9 +820,15 @@ window.IoTSim.WildfireScene = class WildfireScene {
       );
     }
 
-    const [fx, fy] = this.hexNodes[this.fireNodeIdx];
-    if (this.fireIntensity > 0.02) {
-      this.drawRealisticFlame(ctx, fx * w, fy * h + 14, this.fireIntensity, elapsed);
+    for (let i = 0; i < this.dugumYogunluklari.length; i++) {
+      const yogunluk = this.dugumYogunluklari[i];
+      if (yogunluk > 0.02 && !this.sondurulmusDugumler[i]) {
+        const [nx, ny] = this.hexNodes[i];
+        this.drawRealisticFlame(ctx, nx * w, ny * h + 14, yogunluk, elapsed + i);
+      }
+    }
+
+    if (this.embers.length > 0) {
       ctx.save();
       for (const e of this.embers) {
         const alpha = 1 - e.age / e.maxAge;
@@ -620,6 +839,9 @@ window.IoTSim.WildfireScene = class WildfireScene {
       }
       ctx.restore();
     }
+
+    const hedefIdx = this.aktifHedefDugum !== null ? this.aktifHedefDugum : this.fireNodeIdx;
+    const [fx, fy] = this.hexNodes[hedefIdx];
 
     if (this.waterDrops.length > 0) {
       ctx.save();
@@ -663,35 +885,44 @@ window.IoTSim.WildfireScene = class WildfireScene {
   }
 
   getTelemetry() {
+    const yananlar = this.yananDugumleriGetir();
+    const yananSayisi = yananlar.length;
     const isExtinguishing = this.droneState === 'extinguishing';
     const isDispatched = this.droneState === 'dispatched';
     const status =
-      this.fireIntensity > 0.25
+      yananSayisi >= 2 || this.fireIntensity > 0.25
         ? 'critical'
-        : isDispatched || isExtinguishing || this.tempC > 38
+        : isDispatched || isExtinguishing || this.tempC > 38 || yananSayisi > 0
           ? 'warn'
           : 'normal';
 
     let statusText = 'NORMAL İZLEME';
-    if (isExtinguishing) statusText = 'İHA SÖNDÜRÜYOR';
-    else if (isDispatched) statusText = 'İHA YÖNELİYOR';
-    else if (this.fireIntensity > 0.05) statusText = `YANGIN • DÜĞÜM #${this.fireNodeIdx + 1}`;
+    if (isExtinguishing && this.aktifHedefDugum !== null) {
+      statusText = this.sondurmeOnayiBekleniyor
+        ? `SİNYAL BEKLENİYOR (#${this.aktifHedefDugum + 1})`
+        : `İHA SÖNDÜRÜYOR (#${this.aktifHedefDugum + 1})`;
+    } else if (isDispatched && this.aktifHedefDugum !== null) {
+      statusText = `İHA YÖNELİYOR (#${this.aktifHedefDugum + 1})`;
+    } else if (yananSayisi > 0) {
+      statusText = `FELAKET: ${yananSayisi}/6 AĞAÇ YANIYOR`;
+    }
 
     let alertTitle;
     let alertMessage;
     const countdown = Math.max(0, this.autoDelaySec - this.fireDuration);
 
-    if (isExtinguishing) {
-      alertTitle = 'OTONOM İHA SÖNDÜRME AKTİF';
-      alertMessage = `Düğüm #${this.fireNodeIdx + 1} üzerine basınçlı su/köpük uygulanıyor • Alev: %${Math.round(this.fireIntensity * 100)} • Sıcaklık düşüyor!`;
-    } else if (isDispatched) {
+    if (isExtinguishing && this.aktifHedefDugum !== null) {
+      const kalanKuyruk = this.ihaHedefKuyrugu.length;
+      alertTitle = 'OTONOM İHA SIRALI SÖNDÜRME AKTİF';
+      alertMessage = `Düğüm #${this.aktifHedefDugum + 1} söndürülüyor • Kuyrukta bekleyen: ${kalanKuyruk} düğüm • Toplam yanan: ${yananSayisi}`;
+    } else if (isDispatched && this.aktifHedefDugum !== null) {
       alertTitle = 'İTFAİYE SÖNDÜRME İHA SEVK EDİLDİ';
-      alertMessage = `SIM7000 LTE alarmı alındı → Otonom İHA 2,6 km merkezden Düğüm #${this.fireNodeIdx + 1} konumuna uçuyor!`;
-    } else if (this.fireIntensity > 0.05) {
-      alertTitle = 'YANGIN ALARMI • İTFAİYE BİLDİRİMİ';
+      alertMessage = `SIM7000 LTE alarmı alındı → İHA sıradaki Düğüm #${this.aktifHedefDugum + 1} üzerine uçuyor!`;
+    } else if (yananSayisi > 0) {
+      alertTitle = yananSayisi > 1 ? 'YANGIN YAYILDI • ÇOKLU ALARM' : 'YANGIN ALARMI • İTFAİYE BİLDİRİMİ';
       alertMessage = this.autoRespond
-        ? `Düğüm #${this.fireNodeIdx + 1} → LoRa → LTE! Tıklamazsanız ${countdown.toFixed(1)} sn içinde İHA otomatik kalkacak.`
-        : `Düğüm #${this.fireNodeIdx + 1} → LoRa → LTE! Manuel mod aktif — söndürmek için "İHA ile Söndür" butonuna basın.`;
+        ? `Yanan düğümler: ${yananlar.map((n) => `#${n + 1}`).join(', ')}! Tıklamazsanız ${countdown.toFixed(1)} sn sonra İHA kalkacak.`
+        : `Yanan düğümler: ${yananlar.map((n) => `#${n + 1}`).join(', ')}! Manuel modda İHA çağırmazsan yangın diğer ağaçlara yayılır.`;
     }
 
     return {
@@ -701,22 +932,27 @@ window.IoTSim.WildfireScene = class WildfireScene {
       alertMessage,
       metrics: [
         { label: 'Sıcaklık / Duman', value: `${this.tempC.toFixed(1)} °C`, sub: `Duman: ${Math.round(this.smokePpm)} ppm` },
-        { label: 'CO₂ / Nem', value: `${Math.round(this.co2Ppm)} ppm`, sub: `Nem: %${Math.round(this.humidityPct)}` },
-        { label: 'Sensör Akımı', value: this.fireIntensity > 0.05 ? '18,4 mA' : '0,36 mA', sub: '225 gün (2000 mAh)' },
+        { label: 'Yanan Ağaç / CO₂', value: `${yananSayisi} / 6 Düğüm`, sub: `CO₂: ${Math.round(this.co2Ppm)} ppm` },
+        { label: 'Sensör Akımı', value: yananSayisi > 0 ? '18,4 mA' : '0,36 mA', sub: `Nem: %${Math.round(this.humidityPct)}` },
         {
           label: 'Müdahale İHA',
           value: isExtinguishing
-            ? 'Püskürtüyor'
+            ? `Püskürtüyor (#${(this.aktifHedefDugum ?? 0) + 1})`
             : isDispatched
-              ? 'Uçuşta'
+              ? `Uçuşta (#${(this.aktifHedefDugum ?? 0) + 1})`
               : this.droneState === 'returning'
                 ? 'Dönüyor'
-                : this.fireIntensity > 0.05
+                : yananSayisi > 0
                   ? this.autoRespond
                     ? `Oto: ${countdown.toFixed(1)} sn`
                     : 'Manuel Bekliyor'
                   : 'Hazır (Üs)',
-          sub: this.autoRespond ? `Oto süre: ${this.autoDelaySec} sn` : 'Manuel tetikleme',
+          sub:
+            this.ihaHedefKuyrugu.length > 0
+              ? `Sıra: ${this.ihaHedefKuyrugu.map((n) => `#${n + 1}`).join(', ')}`
+              : this.autoRespond
+                ? `Oto süre: ${this.autoDelaySec} sn`
+                : 'Manuel tetikleme',
         },
       ],
       chartLabel: 'Termistör Sıcaklık Eğrisi',
