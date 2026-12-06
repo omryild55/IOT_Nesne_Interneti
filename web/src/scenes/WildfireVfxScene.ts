@@ -48,6 +48,7 @@ export class WildfireVfxScene implements PhotorealScene {
   private fireNodeIdx = 5; // 0..5
   private isDaylight = true;
   private autoRespond = true;
+  private autoDelaySec = 5;
   private windSpeed = 16;
 
   // Firefighting Drone (İtfaiye Söndürme İHA'sı) state machine
@@ -188,13 +189,20 @@ export class WildfireVfxScene implements PhotorealScene {
       </div>
       <div class="control-row">
         <div class="control-label">
-          <span>Oto İHA Müdahalesi</span>
-          <strong id="wf-auto-label">${this.autoRespond ? 'Açık (Sensör Tetikli)' : 'Manuel'}</strong>
+          <span>Müdahale Modu</span>
+          <strong id="wf-auto-label">${this.autoRespond ? `Otomatik (${this.autoDelaySec} sn)` : 'Manuel'}</strong>
         </div>
         <div class="toggle-group">
           <button id="wf-auto-on" class="toggle-opt ${this.autoRespond ? 'active' : ''}" type="button">Otomatik İHA</button>
           <button id="wf-auto-off" class="toggle-opt ${!this.autoRespond ? 'active' : ''}" type="button">Manuel</button>
         </div>
+      </div>
+      <div class="control-row" id="wf-delay-row" style="display: ${this.autoRespond ? 'flex' : 'none'};">
+        <div class="control-label">
+          <span>Oto İHA Gecikme Süresi</span>
+          <strong id="wf-delay-val">${this.autoDelaySec} sn</strong>
+        </div>
+        <input id="wf-delay-slider" type="range" min="2" max="15" step="1" value="${this.autoDelaySec}" />
       </div>
       <div class="control-row">
         <div class="control-label">
@@ -215,6 +223,9 @@ export class WildfireVfxScene implements PhotorealScene {
     const autoLabel = container.querySelector('#wf-auto-label');
     const autoOn = container.querySelector('#wf-auto-on');
     const autoOff = container.querySelector('#wf-auto-off');
+    const delayRow = container.querySelector<HTMLElement>('#wf-delay-row');
+    const delayVal = container.querySelector('#wf-delay-val');
+    const delaySlider = container.querySelector<HTMLInputElement>('#wf-delay-slider');
     const windVal = container.querySelector('#wf-wind-val');
     const windSlider = container.querySelector<HTMLInputElement>('#wf-wind-slider');
 
@@ -238,8 +249,9 @@ export class WildfireVfxScene implements PhotorealScene {
       this.autoRespond = true;
       autoOn.classList.add('active');
       autoOff?.classList.remove('active');
-      if (autoLabel) autoLabel.textContent = 'Açık (Sensör Tetikli)';
-      this.onLog('Otomatik İHA söndürme modu etkin: Yangın algılanınca İHA otomatik kalkar.', 'ok');
+      if (autoLabel) autoLabel.textContent = `Otomatik (${this.autoDelaySec} sn)`;
+      if (delayRow) delayRow.style.display = 'flex';
+      this.onLog(`Otomatik mod: Tıklanmazsa ${this.autoDelaySec} sn sonra İHA otomatik kalkar.`, 'ok');
     });
 
     autoOff?.addEventListener('click', () => {
@@ -247,7 +259,14 @@ export class WildfireVfxScene implements PhotorealScene {
       autoOff.classList.add('active');
       autoOn?.classList.remove('active');
       if (autoLabel) autoLabel.textContent = 'Manuel';
-      this.onLog('Manuel müdahale modu: İHA "İHA ile Söndür" butonuyla gönderilir.', 'info');
+      if (delayRow) delayRow.style.display = 'none';
+      this.onLog('Manuel mod: Sen "İHA ile Söndür" butonuna basmadan İHA kalkmaz.', 'info');
+    });
+
+    delaySlider?.addEventListener('input', () => {
+      this.autoDelaySec = parseInt(delaySlider.value, 10);
+      if (delayVal) delayVal.textContent = `${this.autoDelaySec} sn`;
+      if (autoLabel && this.autoRespond) autoLabel.textContent = `Otomatik (${this.autoDelaySec} sn)`;
     });
 
     windSlider?.addEventListener('input', () => {
@@ -285,7 +304,7 @@ export class WildfireVfxScene implements PhotorealScene {
       if (this.droneState !== 'extinguishing') {
         this.fireIntensity = Math.min(1, this.fireIntensity + dt * 0.55);
       }
-      if (this.autoRespond && this.droneState === 'idle' && this.fireDuration >= 2.6) {
+      if (this.autoRespond && this.droneState === 'idle' && this.fireDuration >= this.autoDelaySec) {
         this.dispatchDrone();
       }
     }
@@ -755,6 +774,7 @@ export class WildfireVfxScene implements PhotorealScene {
 
     let alertTitle: string | undefined;
     let alertMessage: string | undefined;
+    const countdown = Math.max(0, this.autoDelaySec - this.fireDuration);
     if (isExtinguishing) {
       alertTitle = 'OTONOM İHA SÖNDÜRME AKTİF';
       alertMessage = `Düğüm #${this.fireNodeIdx + 1} üzerine basınçlı su/köpük uygulanıyor • Alev: %${Math.round(this.fireIntensity * 100)} • Sıcaklık düşüyor!`;
@@ -762,8 +782,10 @@ export class WildfireVfxScene implements PhotorealScene {
       alertTitle = 'İTFAİYE SÖNDÜRME İHA SEVK EDİLDİ';
       alertMessage = `SIM7000 LTE alarmı alındı → Otonom İHA 2,6 km merkezden Düğüm #${this.fireNodeIdx + 1} konumuna uçuyor!`;
     } else if (this.fireIntensity > 0.05) {
-      alertTitle = 'İTFAİYE MOBİL BİLDİRİMİ GÖNDERİLDİ';
-      alertMessage = `Düğüm #${this.fireNodeIdx + 1} (130 m² Altıgen Hücre) → LoRa → SIM7000 LTE → 2,6 km Sunucu Harita İşareti!`;
+      alertTitle = 'YANGIN ALARMI • İTFAİYE BİLDİRİMİ';
+      alertMessage = this.autoRespond
+        ? `Düğüm #${this.fireNodeIdx + 1} → LoRa → LTE! Tıklamazsanız ${countdown.toFixed(1)} sn içinde İHA otomatik kalkacak.`
+        : `Düğüm #${this.fireNodeIdx + 1} → LoRa → LTE! Manuel mod aktif — söndürmek için "İHA ile Söndür" butonuna basın.`;
     }
 
     return {
@@ -788,8 +810,12 @@ export class WildfireVfxScene implements PhotorealScene {
                 ? 'Uçuşta'
                 : this.droneState === 'returning'
                   ? 'Dönüyor'
-                  : 'Hazır (Üs)',
-          sub: '1,41 kB/gün • LTE',
+                  : this.fireIntensity > 0.05
+                    ? this.autoRespond
+                      ? `Oto: ${countdown.toFixed(1)} sn`
+                      : 'Manuel Bekliyor'
+                    : 'Hazır (Üs)',
+          sub: this.autoRespond ? `Oto süre: ${this.autoDelaySec} sn` : 'Manuel tetikleme',
         },
       ],
       chartLabel: 'Termistör Sıcaklık Eğrisi',
