@@ -25,6 +25,40 @@ window.IoTSim.FloodScene = class FloodScene {
     this.rainSlider = null;
     this.waterValEl = null;
     this.rainValEl = null;
+    this.waterTexCanvas = null;
+    this.waterTexTried = false;
+  }
+
+  getWaterTexture() {
+    if (this.waterTexCanvas) return this.waterTexCanvas;
+    if (this.waterTexTried) return null;
+    const img = document.getElementById('scene-img');
+    if (!img || !img.complete || img.naturalWidth === 0) return null;
+    this.waterTexTried = true;
+    try {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const g = c.getContext('2d');
+      // Sample photorealistic dark-blue rippled water patch from scenes/flood_3d.jpg
+      g.drawImage(
+        img,
+        img.naturalWidth * 0.35,
+        img.naturalHeight * 0.64,
+        img.naturalWidth * 0.20,
+        img.naturalHeight * 0.22,
+        0,
+        0,
+        256,
+        256
+      );
+      // Verify canvas is not tainted before caching
+      g.getImageData(0, 0, 1, 1);
+      this.waterTexCanvas = c;
+      return c;
+    } catch (_err) {
+      return null;
+    }
   }
 
   init(onLog) {
@@ -218,58 +252,209 @@ window.IoTSim.FloodScene = class FloodScene {
 
   drawVfx(ctx, w, h, elapsed, activeStep) {
     const { drawGlowingArc, drawReticle, drawSoftGlow } = window.IoTSim.Vfx;
-    const floodRatio = Math.max(0, Math.min(1, (this.waterLevel - 0.5) / 3.7));
+    const rise = Math.max(0, Math.min(1, (this.waterLevel - 0.5) / 3.7));
     const isCritical = this.waterLevel >= 3.2;
     const isWarn = this.waterLevel >= 2.4 && !isCritical;
 
-    // 1. Yükselen su parıltısı ve dalga çizgileri
-    const waterTopY = h * (0.74 - floodRatio * 0.11);
+    // 1. GERÇEK 3D İZOMETRİK YÜKSELEN SU HACMİ (5 Katmanlı)
+    // Taban kesit köşeleri (flood_3d.jpg izometrik dere yatağı tabanı)
+    const lift = rise * h * 0.145; // 0.5m -> 0px, 4.2m -> beton köprü tablası altına kadar yükselir
+    const botL = { x: w * 0.278, y: h * 0.720 };
+    const botTip = { x: w * 0.498, y: h * 0.946 };
+    const botR = { x: w * 0.648, y: h * 0.802 };
+
+    // Yükseldikçe sol kayalık kıyıya doğru genişleyen ve köprü ayağına tırmanan su yüzeyi köşeleri
+    const bankCreepX = rise * w * 0.042;
+    const surfL = { x: botL.x - bankCreepX, y: botL.y - lift };
+    const surfBackL = { x: w * 0.438 - bankCreepX * 0.7, y: h * 0.558 - lift * 0.62 };
+    const surfBackR = { x: w * 0.562, y: h * 0.622 - lift * 0.65 };
+    const surfPierIn = { x: w * 0.558, y: h * 0.715 - lift * 0.92 };
+    const surfPierOut = { x: botR.x, y: botR.y - lift };
+    const surfTip = { x: botTip.x, y: botTip.y - lift };
+
+    // Katman 1A: Köprü ayağındaki su seviyesi ölçüm cetveli (1m / 2m / 3m / 4m)
+    // Su yükselince altındaki çizgileri fiziksel olarak yutar!
     ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(w * 0.26, waterTopY + h * 0.02);
-    ctx.lineTo(w * 0.45, waterTopY - h * 0.06);
-    ctx.lineTo(w * 0.79, waterTopY + h * 0.04);
-    ctx.lineTo(w * 0.51, h * 0.9);
-    ctx.closePath();
-
-    const waterGrad = ctx.createLinearGradient(0, waterTopY - h * 0.06, 0, h * 0.9);
-    waterGrad.addColorStop(0, isCritical ? 'rgba(239, 68, 68, 0.22)' : 'rgba(6, 182, 212, 0.28)');
-    waterGrad.addColorStop(0.5, 'rgba(14, 165, 233, 0.16)');
-    waterGrad.addColorStop(1, 'rgba(2, 132, 199, 0.06)');
-    ctx.fillStyle = waterGrad;
-    ctx.fill();
-
-    ctx.clip();
-    ctx.strokeStyle = isCritical ? 'rgba(252, 165, 165, 0.35)' : 'rgba(125, 211, 252, 0.35)';
-    ctx.lineWidth = 1.4;
-    for (let i = 0; i < 8; i++) {
-      const ly = waterTopY + i * (h * 0.026) + Math.sin(elapsed * 2.2 + i) * 3;
-      const shift = Math.sin(elapsed * 1.6 + i * 1.3) * 18;
-      ctx.beginPath();
-      ctx.moveTo(w * 0.31 + shift, ly);
-      ctx.quadraticCurveTo(w * 0.46 + shift, ly - 5, w * 0.62 + shift, ly + 2);
-      ctx.stroke();
+    const gx = w * 0.576;
+    const gTop = h * 0.635;
+    const gBot = h * 0.778;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillRect(gx - 5, gTop, 28, gBot - gTop);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(gx - 5, gTop, 28, gBot - gTop);
+    const marks = [
+      { m: '4m', t: 0.08, col: '#ef4444' },
+      { m: '3m', t: 0.36, col: '#f59e0b' },
+      { m: '2m', t: 0.64, col: '#38bdf8' },
+      { m: '1m', t: 0.90, col: '#10b981' },
+    ];
+    ctx.font = 'bold 9px Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (const mk of marks) {
+      const my = gTop + (gBot - gTop) * mk.t;
+      ctx.fillStyle = mk.col;
+      ctx.fillRect(gx - 4, my - 1, 7, 2);
+      ctx.fillText(mk.m, gx + 5, my);
     }
     ctx.restore();
 
-    // 2. Ultrasonik akustik sonar dalgaları
+    if (rise > 0.02) {
+      // Katman 1B: Ön Sol ve Ön Sağ 3D İzometrik Su Kesit Duvarları (Derinlik Hissi)
+      ctx.save();
+      // Ön-Sol kesit duvarı
+      ctx.beginPath();
+      ctx.moveTo(botL.x, botL.y);
+      ctx.lineTo(botTip.x, botTip.y);
+      ctx.lineTo(surfTip.x, surfTip.y);
+      ctx.lineTo(surfL.x + bankCreepX, surfL.y);
+      ctx.closePath();
+      const wallL = ctx.createLinearGradient(0, surfL.y, 0, botTip.y);
+      wallL.addColorStop(0, isCritical ? 'rgba(14, 116, 144, 0.78)' : 'rgba(6, 132, 175, 0.72)');
+      wallL.addColorStop(1, 'rgba(7, 36, 62, 0.88)');
+      ctx.fillStyle = wallL;
+      ctx.fill();
+
+      // Ön-Sağ kesit duvarı
+      ctx.beginPath();
+      ctx.moveTo(botTip.x, botTip.y);
+      ctx.lineTo(botR.x, botR.y);
+      ctx.lineTo(surfPierOut.x, surfPierOut.y);
+      ctx.lineTo(surfTip.x, surfTip.y);
+      ctx.closePath();
+      const wallR = ctx.createLinearGradient(0, surfPierOut.y, 0, botTip.y);
+      wallR.addColorStop(0, isCritical ? 'rgba(12, 92, 120, 0.82)' : 'rgba(3, 105, 161, 0.76)');
+      wallR.addColorStop(1, 'rgba(6, 26, 48, 0.92)');
+      ctx.fillStyle = wallR;
+      ctx.fill();
+      ctx.restore();
+
+      // Katman 1C: Yükselen Gerçekçi Su Yüzeyi (Örneklenmiş Su Dokusu + Organik Dalgalar)
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(surfL.x, surfL.y);
+      ctx.quadraticCurveTo(w * 0.35 - bankCreepX, (surfL.y + surfBackL.y) * 0.5 - 6, surfBackL.x, surfBackL.y);
+      ctx.lineTo(surfBackR.x, surfBackR.y);
+      ctx.lineTo(surfPierIn.x, surfPierIn.y);
+      ctx.lineTo(surfPierOut.x, surfPierOut.y);
+      ctx.lineTo(surfTip.x, surfTip.y);
+      ctx.closePath();
+
+      const surfGrad = ctx.createLinearGradient(surfBackL.x, surfBackL.y, surfTip.x, surfTip.y);
+      surfGrad.addColorStop(0, isCritical ? 'rgba(15, 76, 108, 0.88)' : 'rgba(12, 74, 110, 0.82)');
+      surfGrad.addColorStop(0.55, isCritical ? 'rgba(20, 98, 132, 0.86)' : 'rgba(14, 116, 162, 0.80)');
+      surfGrad.addColorStop(1, 'rgba(7, 65, 102, 0.86)');
+      ctx.fillStyle = surfGrad;
+      ctx.fill();
+
+      ctx.clip();
+
+      // Gerçek fotoğraftan örneklenmiş su dokusunu hareketli yansıt
+      const waterTex = this.getWaterTexture();
+      if (waterTex) {
+        ctx.globalAlpha = 0.52;
+        const driftX = Math.sin(elapsed * 0.7) * 14;
+        const driftY = (elapsed * 12) % 64;
+        ctx.drawImage(
+          waterTex,
+          surfL.x - 40 + driftX,
+          surfBackL.y - 64 + driftY,
+          w * 0.48,
+          h * 0.48
+        );
+        ctx.drawImage(
+          waterTex,
+          surfL.x - 40 + driftX,
+          surfBackL.y - 64 + driftY - h * 0.48,
+          w * 0.48,
+          h * 0.48
+        );
+        ctx.globalAlpha = 1;
+      }
+
+      // Organik akıntı dalga tepeleri (asla düz paralel çizgi değil!)
+      const waveAmp = 3.5 + (this.rainfall / 120) * 5.5;
+      for (let i = 0; i < 14; i++) {
+        const t = i / 13;
+        const wyLine = surfBackL.y + t * (surfTip.y - surfBackL.y);
+        const wxStart = surfL.x + (i % 3) * 24 + Math.sin(elapsed * 1.4 + i) * 14;
+        const segW = 48 + (i % 4) * 26;
+        ctx.strokeStyle = isCritical
+          ? `rgba(186, 230, 253, ${(0.18 + (i % 3) * 0.08).toFixed(2)})`
+          : `rgba(125, 211, 252, ${(0.16 + (i % 3) * 0.07).toFixed(2)})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(wxStart, wyLine);
+        ctx.bezierCurveTo(
+          wxStart + segW * 0.35,
+          wyLine - Math.sin(elapsed * 2.8 + i) * waveAmp,
+          wxStart + segW * 0.7,
+          wyLine + Math.cos(elapsed * 2.4 + i) * waveAmp,
+          wxStart + segW,
+          wyLine + 3
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Katman 1D: Kıyı & Beton Köprü Ayağı Köpük ve Su Çizgisi (Menisküs)
+      ctx.save();
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(surfL.x, surfL.y);
+      ctx.lineTo(surfTip.x, surfTip.y);
+      ctx.lineTo(surfPierOut.x, surfPierOut.y);
+      ctx.stroke();
+
+      // Köprü beton ayağına çarpan beyaz köpükler
+      ctx.strokeStyle = 'rgba(240, 249, 255, 0.85)';
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(surfPierIn.x, surfPierIn.y);
+      ctx.quadraticCurveTo(
+        (surfPierIn.x + surfPierOut.x) * 0.5,
+        (surfPierIn.y + surfPierOut.y) * 0.5 + Math.sin(elapsed * 5) * 2.5,
+        surfPierOut.x,
+        surfPierOut.y
+      );
+      ctx.stroke();
+
+      // Sol kayalık kıyıya vuran köpük çizgisi
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(surfL.x, surfL.y);
+      ctx.quadraticCurveTo(
+        w * 0.35 - bankCreepX,
+        (surfL.y + surfBackL.y) * 0.5 - 5 + Math.sin(elapsed * 4.2) * 2,
+        surfBackL.x,
+        surfBackL.y
+      );
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2. Ultrasonik akustik sonar dalgaları (sensör ağzından GERÇEK yükselen su yüzeyine!)
     const sx = w * 0.415;
-    const sy = h * 0.612;
-    const wy = waterTopY + h * 0.015;
-    const span = Math.max(18, wy - sy);
+    const sy = h * 0.608;
+    const liveWaterUnderSensorY = h * 0.755 - lift * 0.92;
+    const span = Math.max(12, liveWaterUnderSensorY - sy);
 
     ctx.save();
     for (let i = 0; i < 4; i++) {
       const p = (elapsed * 1.15 + i * 0.25) % 1;
       const py = sy + p * span;
       ctx.strokeStyle = isCritical ? '#f87171' : '#2dd4bf';
-      ctx.globalAlpha = (1 - p) * 0.85;
+      ctx.globalAlpha = (1 - p) * 0.88;
       ctx.lineWidth = 2.1;
       ctx.beginPath();
-      ctx.ellipse(sx, py, 8 + p * 34, 3 + p * 11, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx, py, 7 + p * 32, 2.5 + p * 10, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
-    drawSoftGlow(ctx, sx, wy, 26, isCritical ? 'rgba(239,68,68,0.35)' : 'rgba(45,212,191,0.38)');
+    drawSoftGlow(ctx, sx, liveWaterUnderSensorY, 26, isCritical ? 'rgba(239,68,68,0.42)' : 'rgba(45,212,191,0.42)');
     ctx.restore();
 
     // 3. IP65 PCB LED ve siren parıltısı
