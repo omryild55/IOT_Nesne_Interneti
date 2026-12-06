@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>IoT Afet Erken Uyarı Sistemleri — Fotogerçekçi 3D Kurulum ve Canlı Simülasyon</title>
+    <!-- Derleme gerekmez: style.css ve js/*.js dosyalarini dogrudan duzenleyip F5 atabilirsiniz -->
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- Üst Menü -->
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-dot"></div>
+          <div>
+            <h1>IoT Afet Erken Uyarı — Fotogerçekçi 3D Simülasyon</h1>
+            <p class="brand-sub">3 Makalenin Gerçekçi Kurulum Aşamaları ve Canlı Sensör Gösterimi • Ömer Yıldırım</p>
+          </div>
+        </div>
+
+        <nav class="project-tabs" aria-label="Projeler">
+          <button class="tab-btn active" data-scene="flood" type="button">
+            <span class="tab-badge teal">1</span>
+            <span>Sel &amp; Su Seviyesi</span>
+          </button>
+          <button class="tab-btn" data-scene="earthquake" type="button">
+            <span class="tab-badge amber">2</span>
+            <span>Deprem (PLUM)</span>
+          </button>
+          <button class="tab-btn" data-scene="wildfire" type="button">
+            <span class="tab-badge crimson">3</span>
+            <span>Orman Yangını</span>
+          </button>
+          <button class="tab-btn compare-btn" id="btn-compare" type="button">
+            <span>Karşılaştırma</span>
+          </button>
+        </nav>
+      </header>
+
+      <!-- Ana Fotogerçekçi Sahne + HUD -->
+      <main class="stage" id="stage">
+        <div class="viewport-outer" id="viewport-outer">
+          <div class="diorama-camera" id="diorama-camera">
+            <div class="diorama-frame" id="diorama-frame">
+              <img id="scene-img" class="scene-img" alt="IoT 3D Stüdyo Sahnesi" draggable="false" />
+              <canvas id="vfx-canvas" class="vfx-canvas"></canvas>
+              <div id="pin-layer" class="pin-layer"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Üst Canlı Uyarı Bandı -->
+        <div id="alert-banner" class="alert-banner hidden">
+          <span class="alert-pulse"></span>
+          <div class="alert-text">
+            <strong id="alert-title">UYARI</strong>
+            <span id="alert-msg"></span>
+          </div>
+        </div>
+
+        <!-- Sol Panel: Adım Adım Gerçekçi Kurulum -->
+        <aside class="hud-panel left-panel" id="left-panel">
+          <div class="panel-header">
+            <div>
+              <span class="panel-eyebrow" id="paper-badge">MAKALE 1</span>
+              <h2 id="scene-title">Sel İzleme İstasyonu</h2>
+              <p class="paper-ref" id="paper-ref"></p>
+            </div>
+          </div>
+
+          <div class="mode-actions">
+            <button id="btn-autoplay" class="btn primary" type="button">▶ Kurulumu Oynat</button>
+            <button id="btn-show-all" class="btn secondary" type="button">Genel Görünüm</button>
+          </div>
+
+          <div class="steps-list" id="steps-list"></div>
+
+          <div class="active-step-card" id="active-step-card">
+            <div class="step-card-head">
+              <span class="step-chip" id="step-chip">ADIM 1/5</span>
+              <strong id="step-card-title"></strong>
+            </div>
+            <p id="step-card-where" class="step-meta"></p>
+            <p id="step-card-desc" class="step-desc"></p>
+          </div>
+        </aside>
+
+        <!-- Sağ Panel: Canlı Sensör Kontrolleri & Telemetri -->
+        <aside class="hud-panel right-panel" id="right-panel">
+          <div class="panel-header compact">
+            <span class="live-indicator"><span class="live-dot"></span>CANLI SENSÖR VERİSİ</span>
+            <span class="status-pill normal" id="status-pill">NORMAL</span>
+          </div>
+
+          <!-- Sahneye özel butonlar js/flood.js, js/earthquake.js, js/wildfire.js içinden gelir -->
+          <div class="controls-box" id="controls-box"></div>
+          <div class="metrics-grid" id="metrics-grid"></div>
+
+          <div class="chart-box">
+            <div class="chart-header">
+              <span id="chart-label">Anlık Sensör Grafiği</span>
+              <span id="chart-unit" class="chart-unit"></span>
+            </div>
+            <canvas id="telemetry-chart" width="256" height="82"></canvas>
+          </div>
+
+          <div class="log-box">
+            <div class="log-title">Canlı Paket &amp; Uyarı Akışı</div>
+            <div id="event-log" class="event-log"></div>
+          </div>
+        </aside>
+
+        <!-- Alt Kamera Kontrol Çubuğu -->
+        <div class="camera-bar">
+          <button class="cam-btn active" id="btn-cam-overview" type="button">Genel Görünüm</button>
+          <button class="cam-btn" id="btn-cam-zoom" type="button">Yakın Çekim (1.8×)</button>
+          <button class="cam-btn" id="btn-parallax" type="button">3D Derinlik: Açık</button>
+          <button class="cam-btn" id="btn-toggle-hud" type="button">Panelleri Gizle</button>
+        </div>
+      </main>
+
+      <!-- 3 Makale Karşılaştırma Penceresi -->
+      <div id="compare-modal" class="modal hidden" role="dialog" aria-modal="true">
+        <div class="modal-card">
+          <div class="modal-head">
+            <h3>3 Makalenin Karşılaştırmalı Özeti</h3>
+            <button id="btn-close-compare" class="close-btn" type="button">✕</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Ölçüt</th>
+                  <th>Makale 1 – Sel (2025)</th>
+                  <th>Makale 2 – Deprem (2022)</th>
+                  <th>Makale 3 – Orman Yangını (2023)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Kapsam</td>
+                  <td>Sel ve su seviyesi izleme</td>
+                  <td>Sismik hareket algılama</td>
+                  <td>Orman yangını erken tespiti</td>
+                </tr>
+                <tr>
+                  <td>Donanım &amp; Teknoloji</td>
+                  <td>Su/yağış sensörleri, MCU, kablosuz ağlar, bulut</td>
+                  <td>Raspberry Shake RS4D (MEMS+Geofon), RPi 3B, ZeroTier TCP, PLUM</td>
+                  <td>LoRa32u4 II (ATmega32u4), SIM7000 LTE, duman/termistör/CO₂/nem/rüzgâr</td>
+                </tr>
+                <tr>
+                  <td>Çözülen Problem</td>
+                  <td>Taşkınların geç fark edilmesi</td>
+                  <td>Merkezi sistemde işleme kaynaklı gecikme</td>
+                  <td>Uzak ormanlarda geç tespit ve enerji kısıtı</td>
+                </tr>
+                <tr>
+                  <td>Temel Yaklaşım</td>
+                  <td>PRISMA sistematik literatür incelemesi</td>
+                  <td>Dağıtık (düğüm içi) algılama ve 60 simülasyon</td>
+                  <td>Altıgen (6+1) düşük güç fiziksel prototip (130 m²)</td>
+                </tr>
+                <tr>
+                  <td>Ana Başarı</td>
+                  <td><strong>44 akademik çalışma</strong> sentezi</td>
+                  <td><strong>0,10–0,19 sn</strong> algılama • <strong>~2 sn</strong> avantaj</td>
+                  <td><strong>0,36 mA</strong> akım • <strong>225 gün</strong> pil • <strong>1,41 kB/gün</strong></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Düz JavaScript dosyaları (build / npm / Composer gerekmez, çift tıklayıp açılır!) -->
+    <script src="js/vfx.js"></script>
+    <script src="js/flood.js"></script>
+    <script src="js/earthquake.js"></script>
+    <script src="js/wildfire.js"></script>
+    <script src="js/app.js"></script>
+  </body>
+</html>
