@@ -7,10 +7,8 @@
       this.cameraEl = document.getElementById('diorama-camera');
       this.frameEl = document.getElementById('diorama-frame');
       this.sceneImg = document.getElementById('scene-img');
-      this.waterBasinEl = document.getElementById('water-basin');
-      this.waterDepthEl = document.getElementById('water-depth');
-      this.waterSurfaceEl = document.getElementById('water-surface');
-      this.sceneFgEl = document.getElementById('scene-fg');
+      this.sceneStage1El = document.getElementById('scene-stage-1');
+      this.sceneStage2El = document.getElementById('scene-stage-2');
       this.vfxCanvas = document.getElementById('vfx-canvas');
       this.vfxCtx = this.vfxCanvas.getContext('2d');
       this.pinLayer = document.getElementById('pin-layer');
@@ -195,16 +193,18 @@
       });
 
       this.sceneImg.src = instance.imageUrl;
-      if (instance.waterRig) {
-        this.waterSurfaceEl.src = instance.waterRig.waterUrl;
-        this.sceneFgEl.src = instance.waterRig.fgUrl;
-        this.waterBasinEl.style.display = 'block';
-        this.sceneFgEl.style.display = 'block';
+      if (instance.stageImages && instance.stageImages.length === 2) {
+        this.sceneStage1El.src = instance.stageImages[0];
+        this.sceneStage2El.src = instance.stageImages[1];
+        this.sceneStage1El.style.display = 'block';
+        this.sceneStage2El.style.display = 'block';
       } else {
-        this.waterBasinEl.style.display = 'none';
-        this.sceneFgEl.style.display = 'none';
-        this.waterSurfaceEl.style.opacity = '0';
-        this.waterDepthEl.style.opacity = '0';
+        this.sceneStage1El.removeAttribute('src');
+        this.sceneStage2El.removeAttribute('src');
+        this.sceneStage1El.style.display = 'none';
+        this.sceneStage2El.style.display = 'none';
+        this.sceneStage1El.style.opacity = '0';
+        this.sceneStage2El.style.opacity = '0';
       }
       instance.init((msg, level = 'info') => this.addLog(msg, level));
 
@@ -424,15 +424,15 @@
         const imgFilter = this.activeScene.getImageFilter();
         this.sceneImg.style.filter = imgFilter;
 
-        if (typeof this.activeScene.getWaterTransform === 'function') {
-          const wt = this.activeScene.getWaterTransform(this.elapsed);
-          this.waterSurfaceEl.style.opacity = String(wt.opacity);
-          this.waterSurfaceEl.style.transform = `translate3d(${wt.swayX}%, ${wt.liftY}%, 0)`;
-          this.waterSurfaceEl.style.maskImage = wt.maskImage;
-          this.waterSurfaceEl.style.webkitMaskImage = wt.maskImage;
-          this.waterSurfaceEl.style.filter = imgFilter;
-          this.waterDepthEl.style.opacity = String(wt.depthOpacity);
-          this.sceneFgEl.style.filter = imgFilter;
+        if (typeof this.activeScene.getStageOpacities === 'function') {
+          const st = this.activeScene.getStageOpacities();
+          this.sceneStage1El.style.opacity = String(st.stage1);
+          this.sceneStage2El.style.opacity = String(st.stage2);
+          this.sceneStage1El.style.filter = imgFilter;
+          this.sceneStage2El.style.filter = imgFilter;
+        } else {
+          this.sceneStage1El.style.opacity = '0';
+          this.sceneStage2El.style.opacity = '0';
         }
 
         this.syncCanvasSize();

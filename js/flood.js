@@ -9,10 +9,7 @@ window.IoTSim.FloodScene = class FloodScene {
     this.title = 'IoT Sel ve Su Seviyesi İstasyonu';
     this.paperRef = 'Pahuriray & Cerna (IJCSMC, 2025) • 44 Çalışma PRISMA İncelemesi';
     this.imageUrl = 'scenes/flood_3d.jpg';
-    this.waterRig = {
-      waterUrl: 'scenes/flood_3d_water.png',
-      fgUrl: 'scenes/flood_3d_fg.png',
-    };
+    this.stageImages = ['scenes/1.png', 'scenes/2.png'];
 
     this.onLog = () => {};
     this.waterLevel = 1.45;
@@ -169,39 +166,24 @@ window.IoTSim.FloodScene = class FloodScene {
   }
 
   /**
-   * 3 katmanlı gerçekçi su yükseltme (GPU translate3d + alttan yukarı yumuşak yükselme maskesi).
-   * Donanım, köprü üst tablası ve kayalar flood_3d_fg.png ile %100 keskin üstte kalır!
+   * 3 aşamalı pürüzsüz smoothstep geçişi:
+   * 0.50m..2.35m -> flood_3d.jpg (Düşük) -> 1.png (Orta)
+   * 2.35m..4.20m -> 1.png (Orta) -> 2.png (Yüksek Taşkın)
    */
-  getWaterTransform(elapsed) {
+  getStageOpacities() {
     const rise = Math.max(0, Math.min(1, (this.waterLevel - 0.5) / 3.7));
-    if (rise <= 0.01) {
-      return {
-        opacity: '0',
-        depthOpacity: '0',
-        swayX: '0',
-        liftY: '0',
-        maskImage: 'none',
-      };
+    const smoothstep = (t) => t * t * (3 - 2 * t);
+    if (rise <= 0.5) {
+      const t1 = smoothstep(rise / 0.5);
+      return { stage1: t1.toFixed(3), stage2: '0' };
     }
-    const liftY = -(rise * 13.5);
-    const swayX = Math.sin(elapsed * 1.35) * 1.15;
-    const opacity = Math.min(0.95, 0.22 + rise * 0.73);
-    const depthOpacity = Math.min(0.88, rise * 0.88);
-    // Normalde köprü ayağı kuru görünür; taşkında su alt kayaları ve ultrasonik sensörün alt yarısını kaplar!
-    const solidTop = (12 + rise * 58).toFixed(1);
-    const fadeTop = (22 + rise * 60).toFixed(1);
-    return {
-      opacity: opacity.toFixed(3),
-      depthOpacity: depthOpacity.toFixed(3),
-      swayX: swayX.toFixed(2),
-      liftY: liftY.toFixed(2),
-      maskImage: `linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,1) ${solidTop}%, rgba(0,0,0,0) ${fadeTop}%)`,
-    };
+    const t2 = smoothstep((rise - 0.5) / 0.5);
+    return { stage1: '1', stage2: t2.toFixed(3) };
   }
 
   update(dt) {
     if (this.autoFlood) {
-      this.waterLevel = Math.min(4.05, this.waterLevel + dt * 0.34);
+      this.waterLevel = Math.min(4.15, this.waterLevel + dt * 0.36);
       if (this.waterSlider) this.waterSlider.value = this.waterLevel.toFixed(2);
       if (this.waterValEl) this.waterValEl.textContent = `${this.waterLevel.toFixed(2)} m`;
     }
@@ -275,11 +257,11 @@ window.IoTSim.FloodScene = class FloodScene {
     }
     ctx.restore();
 
-    // 2. Ultrasonik akustik sonar dalgaları (sensör yarı suya batınca halkalar su temas noktasında sıkışır!)
+    // 2. Ultrasonik akustik sonar dalgaları (sensör ağzından yükselen gerçek su yüzeyine!)
     const sx = w * 0.415;
-    const sy = h * 0.592;
-    const liveWaterY = h * (0.745 - rise * 0.155);
-    const span = Math.max(8, liveWaterY - sy);
+    const sy = h * 0.608;
+    const liveWaterY = h * (0.745 - rise * 0.125);
+    const span = Math.max(10, liveWaterY - sy);
 
     ctx.save();
     for (let i = 0; i < 4; i++) {
