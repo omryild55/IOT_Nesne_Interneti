@@ -9,8 +9,10 @@ window.IoTSim.FloodScene = class FloodScene {
     this.title = 'IoT Sel ve Su Seviyesi İstasyonu';
     this.paperRef = 'Pahuriray & Cerna (IJCSMC, 2025) • 44 Çalışma PRISMA İncelemesi';
     this.imageUrl = 'scenes/flood_3d.jpg';
-    this.midImageUrl = 'scenes/flood_3d_mid.jpg';
-    this.highImageUrl = 'scenes/flood_3d_high.jpg';
+    this.waterRig = {
+      waterUrl: 'scenes/flood_3d_water.png',
+      fgUrl: 'scenes/flood_3d_fg.png',
+    };
 
     this.onLog = () => {};
     this.waterLevel = 1.45;
@@ -167,23 +169,33 @@ window.IoTSim.FloodScene = class FloodScene {
   }
 
   /**
-   * 3 aşamalı pürüzsüz yükselen su geçişi:
-   * 0.5m..2.35m -> flood_3d.jpg -> flood_3d_mid.jpg
-   * 2.35m..4.2m -> flood_3d_mid.jpg -> flood_3d_high.jpg
+   * 3 katmanlı gerçekçi su yükseltme (GPU translate3d + alttan yukarı yumuşak yükselme maskesi).
+   * Donanım, köprü üst tablası ve kayalar flood_3d_fg.png ile %100 keskin üstte kalır!
    */
-  getOverlayStyles() {
+  getWaterTransform(elapsed) {
     const rise = Math.max(0, Math.min(1, (this.waterLevel - 0.5) / 3.7));
-    if (rise <= 0.5) {
-      const t = rise / 0.5;
+    if (rise <= 0.01) {
       return {
-        midOpacity: t.toFixed(3),
-        highOpacity: '0',
+        opacity: '0',
+        depthOpacity: '0',
+        swayX: '0',
+        liftY: '0',
+        maskImage: 'none',
       };
     }
-    const t2 = (rise - 0.5) / 0.5;
+    const liftY = -(rise * 9.5);
+    const swayX = Math.sin(elapsed * 1.35) * 1.15;
+    const opacity = Math.min(0.92, 0.28 + rise * 0.64);
+    const depthOpacity = Math.min(0.85, rise * 0.85);
+    // Su alttan yukarı fiziksel olarak yükselir (orta seviyede köprü ayağı yarı batık, yüksekte üst tablaya kadar!)
+    const solidTop = (18 + rise * 48).toFixed(1);
+    const fadeTop = (28 + rise * 50).toFixed(1);
     return {
-      midOpacity: '1',
-      highOpacity: t2.toFixed(3),
+      opacity: opacity.toFixed(3),
+      depthOpacity: depthOpacity.toFixed(3),
+      swayX: swayX.toFixed(2),
+      liftY: liftY.toFixed(2),
+      maskImage: `linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,1) ${solidTop}%, rgba(0,0,0,0) ${fadeTop}%)`,
     };
   }
 
