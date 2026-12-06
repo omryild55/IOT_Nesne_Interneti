@@ -26,9 +26,9 @@ window.IoTSim.FloodScene = class FloodScene {
     this.waterValEl = null;
     this.rainValEl = null;
 
-    // Gerçek zamanlı Gerstner / normal-map su yüzeyi shader tamponu (128x96, 60 FPS)
-    this.wBufW = 128;
-    this.wBufH = 96;
+    // Gerçek zamanlı ince dalgalı nehir suyu shader tamponu (192x128, 60 FPS)
+    this.wBufW = 192;
+    this.wBufH = 128;
     this.wCanvas = document.createElement('canvas');
     this.wCanvas.width = this.wBufW;
     this.wCanvas.height = this.wBufH;
@@ -37,72 +37,69 @@ window.IoTSim.FloodScene = class FloodScene {
   }
 
   /**
-   * 4 yönlü Gerstner akıntı dalgası + Phong/Fresnel gece-alacakaranlık su gölgelendiricisi.
-   * Her karede <0.5 ms içinde gerçekçi akan, parıldayan ve köpüren su yüzeyi üretir.
+   * Yüksek frekanslı gerçekçi nehir dalgası + Phong/Fresnel gece-alacakaranlık gölgelendiricisi.
+   * Büyük bulanık lekeler yerine flood_3d.jpg nehir dokusuna birebir uyan ince keskin dalgacıklar üretir.
    */
   renderWaterShader(elapsed, rise, rainRatio) {
     const W = this.wBufW;
     const H = this.wBufH;
     const data = this.wImgData.data;
-    const turb = 0.55 + rise * 0.75 + rainRatio * 0.85;
-    const flow = elapsed * (2.1 + rise * 1.4);
+    const turb = 0.45 + rise * 0.65 + rainRatio * 0.7;
+    const flow = elapsed * (2.6 + rise * 1.5);
 
     for (let y = 0; y < H; y++) {
       const ny = y / H;
-      // Üst kıyı kenarlarında yumuşak organik geçiş (asla sert kesik çizgi yok)
-      const topFeather = Math.min(1, y / 10);
-      const leftFeather = Math.min(1, (y * 0.6 + 8) / 14);
-      const baseAlpha = (0.68 + rise * 0.24) * topFeather * leftFeather;
+      const topFeather = Math.min(1, y / 8);
+      const baseAlpha = (0.70 + rise * 0.22) * topFeather;
 
       for (let x = 0; x < W; x++) {
         const nx = x / W;
-        // 4 katmanlı çapraz akan nehir dalgası türevleri (dH/dx, dH/dy)
-        const p1 = nx * 17.0 + ny * 11.0 - flow * 1.25;
-        const p2 = nx * 27.0 - ny * 19.0 - flow * 0.95;
-        const p3 = nx * 9.5 + ny * 23.0 - flow * 1.65;
-        const p4 = nx * 41.0 + ny * 34.0 - flow * 2.25;
+        // Yüksek frekanslı ince çapraz akan nehir dalgacıkları
+        const p1 = nx * 46.0 + ny * 34.0 - flow * 1.35;
+        const p2 = nx * 68.0 - ny * 48.0 - flow * 1.05;
+        const p3 = nx * 28.0 + ny * 62.0 - flow * 1.75;
+        const p4 = nx * 92.0 + ny * 74.0 - flow * 2.35;
 
         const dhdx =
-          Math.cos(p1) * 0.42 +
+          Math.cos(p1) * 0.36 +
           Math.cos(p2) * 0.28 +
-          Math.cos(p3) * 0.18 +
-          Math.cos(p4) * 0.14;
+          Math.cos(p3) * 0.20 +
+          Math.cos(p4) * 0.16;
         const dhdy =
-          Math.cos(p1) * 0.28 -
-          Math.cos(p2) * 0.22 +
-          Math.cos(p3) * 0.36 +
-          Math.cos(p4) * 0.12;
+          Math.cos(p1) * 0.26 -
+          Math.cos(p2) * 0.24 +
+          Math.cos(p3) * 0.34 +
+          Math.cos(p4) * 0.16;
 
         const crest =
-          Math.sin(p1) * 0.42 +
-          Math.sin(p2) * 0.25 +
+          Math.sin(p1) * 0.38 +
+          Math.sin(p2) * 0.28 +
           Math.sin(p3) * 0.22 +
-          Math.sin(p4) * 0.11;
+          Math.sin(p4) * 0.12;
 
-        // Yüzey normali ile alacakaranlık üst-sağ ışık açısı (flood_3d.jpg ışık yönüyle birebir)
-        const lightDot = Math.max(0, dhdx * 0.55 - dhdy * 0.72 + 0.35);
-        const spec = Math.pow(lightDot, 4.2) * (0.85 + turb * 0.35);
-        const fresnel = 0.25 + (1 - ny) * 0.38;
+        // İnce keskin alacakaranlık parıltısı (büyük beyaz leke yapmaz!)
+        const lightDot = Math.max(0, dhdx * 0.52 - dhdy * 0.74 + 0.24);
+        const spec = Math.pow(lightDot, 8.5) * (0.65 + turb * 0.35);
+        const fresnel = 0.20 + (1 - ny) * 0.28;
 
-        // Dalga çukuru (koyu gece laciverti) -> orta su (parlak derin mavi) -> parıltı (camgöbeği-beyaz)
-        const waveShade = Math.max(0, Math.min(1, 0.48 + crest * 0.32 * turb));
-        let r = 8 + waveShade * 14 + spec * 145 + fresnel * 10;
-        let g = 30 + waveShade * 44 + spec * 185 + fresnel * 26;
-        let b = 54 + waveShade * 66 + spec * 210 + fresnel * 44;
+        const waveShade = Math.max(0, Math.min(1, 0.46 + crest * 0.30 * turb));
+        let r = 8 + waveShade * 15 + spec * 68 + fresnel * 9;
+        let g = 30 + waveShade * 44 + spec * 96 + fresnel * 24;
+        let b = 55 + waveShade * 68 + spec * 118 + fresnel * 42;
 
-        // Taşkın / yüksek yağışta dik dalga tepelerinde beyaz türbülans köpüğü
-        const foam = Math.max(0, crest * turb - 0.82) * 3.1;
+        // Sadece yüksek taşkında ince beyaz köpük izleri
+        const foam = Math.max(0, crest * turb - 0.92) * 2.2;
         if (foam > 0) {
-          r += foam * 165;
-          g += foam * 180;
-          b += foam * 190;
+          r += foam * 95;
+          g += foam * 115;
+          b += foam * 125;
         }
 
         const idx = (y * W + x) * 4;
         data[idx] = r > 255 ? 255 : r;
         data[idx + 1] = g > 255 ? 255 : g;
         data[idx + 2] = b > 255 ? 255 : b;
-        const a = Math.min(1, baseAlpha + spec * 0.16 + foam * 0.22);
+        const a = Math.min(1, baseAlpha + spec * 0.12);
         data[idx + 3] = Math.round(a * 255);
       }
     }
@@ -170,9 +167,9 @@ window.IoTSim.FloodScene = class FloodScene {
         where: 'Konum: Yüksek nokta (LoRa / GSM baz istasyonu görüş hattı)',
         description:
           'Ölçülen veriler kablosuz ağla IoT platformuna iletilir; kritik su eşiğinde otomatik SMS, mobil bildirim ve saha sireni tetiklenir.',
-        focusX: 0.72,
-        focusY: 0.22,
-        zoom: 1.65,
+        focusX: 0.681,
+        focusY: 0.145,
+        zoom: 1.9,
       },
     ];
   }
@@ -183,7 +180,7 @@ window.IoTSim.FloodScene = class FloodScene {
       { step: 2, label: 'Yağış Sensörü', x: 0.555, y: 0.115, align: 'left' },
       { step: 3, label: 'IP65 MCU Pano', x: 0.665, y: 0.455, align: 'right' },
       { step: 4, label: 'Güneş Paneli', x: 0.525, y: 0.275, align: 'left' },
-      { step: 5, label: 'LoRa/GSM Anten', x: 0.705, y: 0.175, align: 'right' },
+      { step: 5, label: 'LoRa/GSM Anten', x: 0.692, y: 0.145, align: 'right' },
     ];
   }
 
@@ -306,18 +303,79 @@ window.IoTSim.FloodScene = class FloodScene {
     const isCritical = this.waterLevel >= 3.2;
     const isWarn = this.waterLevel >= 2.4 && !isCritical;
 
-    // 1. GERÇEKÇİ DALGALANAN & YÜKSELEN NEHİR SUYU (Sıfır Kutu Çizgisi!)
-    // Maksimum yükselmede bile ultrasonik sensörün (y=0.595) hemen altında durur, sensörü ve beton üst tablayı kaplamaz!
-    const lift = rise * h * 0.112;
-    const waveAmp = (2.2 + rise * 3.8 + rainRatio * 3.2);
+    // 1. TÜM NEHİRDE EŞZAMANLI YÜKSELEN GERÇEKÇİ SU (Ön Havza + Arka Kanal + Köprü Sağ Çıkışı!)
+    const lift = rise * h * 0.105;
+    const waveAmp = 1.3 + rise * 1.5 + rainRatio * 1.2;
+    const waterShaderCanvas = this.renderWaterShader(elapsed, rise, rainRatio);
 
+    const waveY = (t, seed) =>
+      Math.sin(elapsed * 4.2 + t * 18 + seed) * waveAmp +
+      Math.cos(elapsed * 2.8 - t * 12 + seed) * waveAmp * 0.4;
+
+    // --- BÖLGE 1: ARKA KANAL SUYU (Yatay kol ve kayaların arkasındaki nehir kısmı) ---
+    {
+      const bLift = lift * 0.75;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(w * 0.422, h * 0.538 - bLift * 0.7);
+      ctx.lineTo(w * 0.515, h * 0.482 - bLift * 0.65);
+      ctx.lineTo(w * 0.590, h * 0.530 - bLift * 0.7);
+      ctx.lineTo(w * 0.562, h * 0.646 - lift * 0.46);
+      ctx.lineTo(w * 0.445, h * 0.602 - lift * 0.48);
+      ctx.closePath();
+      ctx.clip();
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(waterShaderCanvas, w * 0.41, h * 0.44 - bLift, w * 0.20, h * 0.24);
+      ctx.restore();
+    }
+
+    // --- BÖLGE 2: KÖPRÜ SAĞ ARKA SU ÇIKIŞI (Köprü beton ayağının sağındaki nehir kısmı) ---
+    {
+      const rLift = lift * 0.88;
+      const rBotL = { x: w * 0.705, y: h * 0.742 };
+      const rBotR = { x: w * 0.805, y: h * 0.678 };
+      const rSurfBack = { x: w * 0.735, y: h * 0.592 - rLift * 0.8 };
+      const rSurfR = { x: rBotR.x, y: rBotR.y - rLift };
+      const rSurfL = { x: rBotL.x, y: rBotL.y - rLift };
+      const rSurfPier = { x: w * 0.688, y: h * 0.655 - rLift * 0.85 };
+
+      if (rise > 0.04) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(rBotL.x, rBotL.y);
+        ctx.lineTo(rBotR.x, rBotR.y);
+        ctx.lineTo(rSurfR.x, rSurfR.y);
+        ctx.lineTo(rSurfL.x, rSurfL.y);
+        ctx.closePath();
+        const rDepth = ctx.createLinearGradient(0, rSurfR.y, 0, rBotL.y);
+        rDepth.addColorStop(0, 'rgba(10, 62, 96, 0.78)');
+        rDepth.addColorStop(1, 'rgba(5, 22, 40, 0.90)');
+        ctx.fillStyle = rDepth;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(rSurfPier.x, rSurfPier.y);
+      ctx.lineTo(rSurfBack.x, rSurfBack.y);
+      ctx.lineTo(rSurfR.x, rSurfR.y);
+      ctx.lineTo(rSurfL.x, rSurfL.y);
+      ctx.closePath();
+      ctx.clip();
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(waterShaderCanvas, w * 0.675, rSurfBack.y - 12, w * 0.145, h * 0.18);
+      ctx.restore();
+    }
+
+    // --- BÖLGE 3: ANA ÖN NEHİR HAVZASI ---
     const botL = { x: w * 0.278, y: h * 0.722 };
     const botTip = { x: w * 0.498, y: h * 0.942 };
     const botR = { x: w * 0.646, y: h * 0.800 };
 
-    const bankCreepX = rise * w * 0.032;
+    const bankCreepX = rise * w * 0.030;
     const surfL = { x: botL.x - bankCreepX, y: botL.y - lift };
-    const surfBackL = { x: w * 0.445 - bankCreepX * 0.55, y: h * 0.600 - lift * 0.48 };
+    const surfBackL = { x: w * 0.445 - bankCreepX * 0.5, y: h * 0.600 - lift * 0.48 };
     const surfBackR = { x: w * 0.558, y: h * 0.646 - lift * 0.46 };
     const surfPierIn = { x: w * 0.556, y: h * 0.718 - lift * 0.82 };
     const surfPierOut = { x: botR.x, y: botR.y - lift * 0.95 };
@@ -347,15 +405,10 @@ window.IoTSim.FloodScene = class FloodScene {
     }
     ctx.restore();
 
-    // Organik dalgalı kenar noktaları üret (düz çizgi yok, su kenarı canlı dalgalanır!)
-    const waveY = (t, seed) =>
-      Math.sin(elapsed * 3.8 + t * 14 + seed) * waveAmp +
-      Math.cos(elapsed * 2.4 - t * 9 + seed) * waveAmp * 0.45;
-
     const frontLeftPts = [];
     const frontRightPts = [];
     const bankPts = [];
-    const segs = 16;
+    const segs = 18;
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
       frontLeftPts.push({
@@ -367,12 +420,11 @@ window.IoTSim.FloodScene = class FloodScene {
         y: surfTip.y + (surfPierOut.y - surfTip.y) * t + waveY(t, 2.3),
       });
       bankPts.push({
-        x: surfL.x + (surfBackL.x - surfL.x) * t + Math.sin(t * Math.PI) * (-8),
-        y: surfL.y + (surfBackL.y - surfL.y) * t + waveY(t, 4.1) * 0.7,
+        x: surfL.x + (surfBackL.x - surfL.x) * t + Math.sin(t * Math.PI) * (-7),
+        y: surfL.y + (surfBackL.y - surfL.y) * t + waveY(t, 4.1) * 0.6,
       });
     }
 
-    // Katman A: Ön kesit derin su gölgesi (yumuşak, çizgisiz, doğal derinlik)
     if (rise > 0.04) {
       ctx.save();
       ctx.beginPath();
@@ -392,8 +444,6 @@ window.IoTSim.FloodScene = class FloodScene {
       ctx.restore();
     }
 
-    // Katman B: Gerçek Zamanlı Normal-Map Akan Su Yüzeyi (Organik Dalgalı Kırpma)
-    const waterShaderCanvas = this.renderWaterShader(elapsed, rise, rainRatio);
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(bankPts[0].x, bankPts[0].y);
@@ -415,19 +465,18 @@ window.IoTSim.FloodScene = class FloodScene {
     ctx.drawImage(waterShaderCanvas, minX, minY, boxW, boxH);
     ctx.restore();
 
-    // Katman C: Yumuşak Köpüklü Kıyı & Köprü Ayağı Çalkantısı (Sert çizgi yok, yumuşak köpük kümeleri!)
+    // Yumuşak kıyı ve köprü ayağı köpükleri
     ctx.save();
     for (let i = 1; i < segs; i += 2) {
       const bp = bankPts[i];
       const pulse = 0.55 + Math.sin(elapsed * 4.5 + i * 1.4) * 0.45;
-      drawSoftGlow(ctx, bp.x + 5, bp.y + 2, 11 * pulse + 5, 'rgba(203, 241, 255, 0.36)');
+      drawSoftGlow(ctx, bp.x + 4, bp.y + 2, 9 * pulse + 4, 'rgba(203, 241, 255, 0.28)');
     }
-    // Beton köprü ayağına vuran dalga köpükleri
     for (let i = 0; i <= 5; i++) {
       const t = i / 5;
       const px = surfPierIn.x + (surfPierOut.x - surfPierIn.x) * t;
-      const py = surfPierIn.y + (surfPierOut.y - surfPierIn.y) * t + Math.sin(elapsed * 5.2 + i) * 2.5;
-      drawSoftGlow(ctx, px, py, 10 + (rise * 7), 'rgba(224, 242, 254, 0.42)');
+      const py = surfPierIn.y + (surfPierOut.y - surfPierIn.y) * t + Math.sin(elapsed * 5.2 + i) * 2;
+      drawSoftGlow(ctx, px, py, 8 + rise * 6, 'rgba(224, 242, 254, 0.34)');
     }
     ctx.restore();
 
@@ -467,11 +516,11 @@ window.IoTSim.FloodScene = class FloodScene {
       );
     }
 
-    // 4. LoRa/GSM baz istasyonu veri akışı
+    // 4. LoRa/GSM baz istasyonu veri akışı (tam siyah anten ucundan!)
     drawGlowingArc(
       ctx,
-      w * 0.684,
-      h * 0.115,
+      w * 0.682,
+      h * 0.095,
       w * 0.818,
       h * 0.115,
       h * 0.085,
