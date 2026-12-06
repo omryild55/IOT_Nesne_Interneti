@@ -1,5 +1,3 @@
-import * as THREE from 'three';
-
 export type SceneId = 'flood' | 'earthquake' | 'wildfire';
 
 export interface AssemblyStep {
@@ -7,14 +5,17 @@ export interface AssemblyStep {
   title: string;
   where: string;
   description: string;
-  cameraPos: [number, number, number];
-  cameraTarget: [number, number, number];
+  focusX: number; // normalized 0..1 on 16:9 image
+  focusY: number; // normalized 0..1 on 16:9 image
+  zoom: number;   // 1.0..2.3
 }
 
 export interface PinHotspot {
   step: number;
   label: string;
-  position: THREE.Vector3;
+  x: number; // normalized 0..1 on 16:9 image
+  y: number; // normalized 0..1 on 16:9 image
+  align?: 'center' | 'left' | 'right' | 'top' | 'bottom';
 }
 
 export interface TelemetryMetric {
@@ -36,25 +37,26 @@ export interface TelemetrySnapshot {
   chartMax: number;
 }
 
-export interface CameraPreset {
-  pos: [number, number, number];
-  target: [number, number, number];
-}
-
-export interface IoTScene {
+export interface PhotorealScene {
   id: SceneId;
   badge: string;
   accentHex: string;
   title: string;
   paperRef: string;
-  group: THREE.Group;
-  init(scene: THREE.Scene, onLog: (msg: string, level?: 'info' | 'ok' | 'warn' | 'critical') => void): void;
+  imageUrl: string;
+  init(onLog: (msg: string, level?: 'info' | 'ok' | 'warn' | 'critical') => void): void;
   update(dt: number, elapsed: number): void;
-  dispose(): void;
-  setAssemblyStep(step: number): void;
+  drawVfx(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    elapsed: number,
+    activeStep: number
+  ): void;
+  getShakeOffset(): { x: number; y: number };
+  getImageFilter(): string;
   getSteps(): AssemblyStep[];
   getHotspots(): PinHotspot[];
-  getCameraPreset(name: 'overview' | 'closeup' | 'network'): CameraPreset;
   renderControls(container: HTMLElement): void;
   getTelemetry(): TelemetrySnapshot;
 }

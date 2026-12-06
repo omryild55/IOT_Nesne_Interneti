@@ -2,7 +2,7 @@
 chcp 65001 >nul
 title IoT Afet Erken Uyari - Canli 3D Simulasyon
 
-set "PORT=8080"
+set "PORT=8081"
 set "WEB_DIR=%~dp0canli-sunucu"
 
 echo ========================================================

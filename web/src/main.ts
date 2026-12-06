@@ -1,28 +1,20 @@
 import './style.css';
-import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { IoTScene, SceneId } from './types';
-import { FloodScene } from './scenes/FloodScene';
-import { EarthquakeScene } from './scenes/EarthquakeScene';
-import { WildfireScene } from './scenes/WildfireScene';
+import { PhotorealScene, SceneId } from './types';
+import { FloodVfxScene } from './scenes/FloodVfxScene';
+import { EarthquakeVfxScene } from './scenes/EarthquakeVfxScene';
+import { WildfireVfxScene } from './scenes/WildfireVfxScene';
 
-class IoTSimulatorApp {
-  private container = document.getElementById('canvas-container')!;
+class PhotorealIoTApp {
+  private stageEl = document.getElementById('stage')!;
+  private viewportEl = document.getElementById('viewport-outer')!;
+  private cameraEl = document.getElementById('diorama-camera')!;
+  private frameEl = document.getElementById('diorama-frame')!;
+  private sceneImg = document.getElementById('scene-img') as HTMLImageElement;
+  private vfxCanvas = document.getElementById('vfx-canvas') as HTMLCanvasElement;
+  private vfxCtx = this.vfxCanvas.getContext('2d')!;
   private pinLayer = document.getElementById('pin-layer')!;
-  private renderer!: THREE.WebGLRenderer;
-  private scene!: THREE.Scene;
-  private camera!: THREE.PerspectiveCamera;
-  private controls!: OrbitControls;
 
-  private activeScene: IoTScene | null = null;
-  private currentStep = 5;
-  private autoplayTimer: number | null = null;
-
-  // Smooth camera transition targets
-  private desiredCamPos: THREE.Vector3 | null = null;
-  private desiredTarget: THREE.Vector3 | null = null;
-
-  // DOM elements
+  // HUD refs
   private paperBadgeEl = document.getElementById('paper-badge')!;
   private sceneTitleEl = document.getElementById('scene-title')!;
   private paperRefEl = document.getElementById('paper-ref')!;
@@ -42,159 +34,172 @@ class IoTSimulatorApp {
   private chartLabelEl = document.getElementById('chart-label')!;
   private chartUnitEl = document.getElementById('chart-unit')!;
 
-  private pinElements: { el: HTMLButtonElement; step: number; pos: THREE.Vector3 }[] = [];
-  private clock = new THREE.Clock();
+  private activeScene: PhotorealScene | null = null;
+  private activeStep = 0; // 0 = overview, 1..5 = focused step
+  private autoplayTimer: number | null = null;
+
+  // Smooth spring camera state (pan in % of frame, zoom 1..2.5)
+  private camZoom = 1;
+  private targetZoom = 1;
+  private camPanX = 0;
+  private camPanY = 0;
+  private targetPanX = 0;
+  private targetPanY = 0;
+
+  // 3D tilt parallax state
+  private parallaxEnabled = true;
+  private tiltX = 0;
+  private tiltY = 0;
+  private targetTiltX = 0;
+  private targetTiltY = 0;
+
+  // Drag pan state
+  private isDragging = false;
+  private dragStartX = 0;
+  private dragStartY = 0;
+  private panStartX = 0;
+  private panStartY = 0;
+
+  private lastTime = performance.now();
+  private elapsed = 0;
   private hudTimer = 0;
 
   constructor() {
-    this.initThree();
     this.bindUI();
+    this.bindViewportInteractions();
+    this.syncCanvasSize();
+    window.addEventListener('resize', () => this.syncCanvasSize());
     this.switchScene('flood');
-    this.animate();
+    requestAnimationFrame(this.loop);
   }
 
-  private initThree(): void {
-    this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0b1120);
-    this.scene.fog = new THREE.FogExp2(0x0b1120, 0.018);
-
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
-
-    this.camera = new THREE.PerspectiveCamera(44, w / h, 0.1, 120);
-    this.camera.position.set(9, 8, 12);
-
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setSize(w, h);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.container.appendChild(this.renderer.domElement);
-
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.06;
-    this.controls.maxPolarAngle = Math.PI / 2 - 0.04;
-    this.controls.minDistance = 3.2;
-    this.controls.maxDistance = 32;
-    this.controls.autoRotate = true;
-    this.controls.autoRotateSpeed = 0.55;
-
-    this.controls.addEventListener('start', () => {
-      this.desiredCamPos = null;
-      this.desiredTarget = null;
-    });
-
-    // Studio Lighting
-    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.95);
-    this.scene.add(hemi);
-
-    const dir = new THREE.DirectionalLight(0xffffff, 1.35);
-    dir.position.set(12, 18, 10);
-    dir.castShadow = true;
-    dir.shadow.mapSize.set(1024, 1024);
-    dir.shadow.camera.near = 1;
-    dir.shadow.camera.far = 45;
-    const d = 14;
-    dir.shadow.camera.left = -d;
-    dir.shadow.camera.right = d;
-    dir.shadow.camera.top = d;
-    dir.shadow.camera.bottom = -d;
-    this.scene.add(dir);
-
-    const fill = new THREE.DirectionalLight(0x38bdf8, 0.4);
-    fill.position.set(-10, 6, -10);
-    this.scene.add(fill);
-
-    window.addEventListener('resize', () => {
-      const nw = this.container.clientWidth || window.innerWidth;
-      const nh = this.container.clientHeight || window.innerHeight;
-      this.camera.aspect = nw / nh;
-      this.camera.updateProjectionMatrix();
-      this.renderer.setSize(nw, nh);
-    });
+  private syncCanvasSize(): void {
+    const rect = this.frameEl.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cw = Math.max(1, Math.round(rect.width * dpr));
+    const ch = Math.max(1, Math.round(rect.height * dpr));
+    if (this.vfxCanvas.width !== cw || this.vfxCanvas.height !== ch) {
+      this.vfxCanvas.width = cw;
+      this.vfxCanvas.height = ch;
+    }
   }
 
   private bindUI(): void {
-    // Scene switcher tabs
     document.querySelectorAll<HTMLButtonElement>('.tab-btn[data-scene]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = btn.dataset.scene as SceneId;
-        this.switchScene(id);
-      });
+      btn.addEventListener('click', () => this.switchScene(btn.dataset.scene as SceneId));
     });
 
-    // Autoplay assembly steps
-    document.getElementById('btn-autoplay')?.addEventListener('click', () => {
-      this.startAutoplay();
+    document.getElementById('btn-autoplay')?.addEventListener('click', () => this.startAutoplay());
+    document.getElementById('btn-show-all')?.addEventListener('click', () => this.resetCamera());
+
+    const btnOverview = document.getElementById('btn-cam-overview')!;
+    const btnZoom = document.getElementById('btn-cam-zoom')!;
+    const btnParallax = document.getElementById('btn-parallax')!;
+    const btnToggleHud = document.getElementById('btn-toggle-hud')!;
+
+    btnOverview.addEventListener('click', () => {
+      btnOverview.classList.add('active');
+      btnZoom.classList.remove('active');
+      this.resetCamera();
     });
 
-    document.getElementById('btn-show-all')?.addEventListener('click', () => {
+    btnZoom.addEventListener('click', () => {
+      btnZoom.classList.add('active');
+      btnOverview.classList.remove('active');
       this.stopAutoplay();
-      this.selectStep(5, false);
-      if (this.activeScene) {
-        const preset = this.activeScene.getCameraPreset('overview');
-        this.moveCamera(preset.pos, preset.target);
+      const step = this.activeStep > 0 ? this.activeStep : 3;
+      this.selectStep(step, true);
+    });
+
+    btnParallax.addEventListener('click', () => {
+      this.parallaxEnabled = !this.parallaxEnabled;
+      btnParallax.textContent = `3D Derinlik: ${this.parallaxEnabled ? 'Açık' : 'Kapalı'}`;
+      if (!this.parallaxEnabled) {
+        this.targetTiltX = 0;
+        this.targetTiltY = 0;
       }
     });
 
-    // Camera presets
-    document.querySelectorAll<HTMLButtonElement>('.cam-btn[data-cam]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (!this.activeScene) return;
-        document.querySelectorAll('.cam-btn[data-cam]').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-        const mode = btn.dataset.cam as 'overview' | 'closeup' | 'network';
-        const preset = this.activeScene.getCameraPreset(mode);
-        this.moveCamera(preset.pos, preset.target);
-      });
-    });
-
-    // Auto-rotate toggle
-    const autoRotBtn = document.getElementById('btn-autorotate')!;
-    autoRotBtn.addEventListener('click', () => {
-      this.controls.autoRotate = !this.controls.autoRotate;
-      autoRotBtn.textContent = `Otomatik Dönüş: ${this.controls.autoRotate ? 'Açık' : 'Kapalı'}`;
+    btnToggleHud.addEventListener('click', () => {
+      const hidden = this.stageEl.classList.toggle('hud-hidden');
+      btnToggleHud.textContent = hidden ? 'Panelleri Göster' : 'Panelleri Gizle';
     });
 
     // Comparison modal
     const modal = document.getElementById('compare-modal')!;
-    document.getElementById('btn-compare')?.addEventListener('click', () => {
-      modal.classList.remove('hidden');
-    });
-    document.getElementById('btn-close-compare')?.addEventListener('click', () => {
-      modal.classList.add('hidden');
-    });
+    document.getElementById('btn-compare')?.addEventListener('click', () => modal.classList.remove('hidden'));
+    document.getElementById('btn-close-compare')?.addEventListener('click', () => modal.classList.add('hidden'));
     modal.addEventListener('click', (e) => {
       if (e.target === modal) modal.classList.add('hidden');
     });
   }
 
+  private bindViewportInteractions(): void {
+    this.viewportEl.addEventListener('mousemove', (e) => {
+      const rect = this.viewportEl.getBoundingClientRect();
+      const nx = (e.clientX - rect.left) / rect.width - 0.5;
+      const ny = (e.clientY - rect.top) / rect.height - 0.5;
+      if (this.parallaxEnabled && !this.isDragging) {
+        this.targetTiltY = nx * 5.2;
+        this.targetTiltX = -ny * 4.2;
+      }
+      if (this.isDragging) {
+        const dx = ((e.clientX - this.dragStartX) / rect.width) * 100;
+        const dy = ((e.clientY - this.dragStartY) / rect.height) * 100;
+        this.targetPanX = Math.max(-42, Math.min(42, this.panStartX + dx));
+        this.targetPanY = Math.max(-36, Math.min(36, this.panStartY + dy));
+      }
+    });
+
+    this.viewportEl.addEventListener('mousedown', (e) => {
+      if ((e.target as HTMLElement).closest('.pin-marker')) return;
+      this.isDragging = true;
+      this.stopAutoplay();
+      this.dragStartX = e.clientX;
+      this.dragStartY = e.clientY;
+      this.panStartX = this.targetPanX;
+      this.panStartY = this.targetPanY;
+    });
+
+    window.addEventListener('mouseup', () => {
+      this.isDragging = false;
+    });
+
+    this.viewportEl.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        this.stopAutoplay();
+        const delta = e.deltaY > 0 ? -0.18 : 0.18;
+        this.targetZoom = Math.max(1.0, Math.min(2.5, this.targetZoom + delta));
+        if (this.targetZoom <= 1.05) {
+          this.targetPanX = 0;
+          this.targetPanY = 0;
+        }
+      },
+      { passive: false }
+    );
+  }
+
   private switchScene(id: SceneId): void {
     this.stopAutoplay();
-    if (this.activeScene) {
-      this.scene.remove(this.activeScene.group);
-      this.activeScene.dispose();
-    }
-
     this.eventLogEl.innerHTML = '';
 
-    const instance: IoTScene =
+    const instance: PhotorealScene =
       id === 'flood'
-        ? new FloodScene()
+        ? new FloodVfxScene()
         : id === 'earthquake'
-          ? new EarthquakeScene()
-          : new WildfireScene();
+          ? new EarthquakeVfxScene()
+          : new WildfireVfxScene();
 
     this.activeScene = instance;
     document.documentElement.style.setProperty('--accent', instance.accentHex);
-
     document.querySelectorAll<HTMLButtonElement>('.tab-btn[data-scene]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.scene === id);
     });
 
-    instance.init(this.scene, (msg, level = 'info') => this.addLog(msg, level));
-    this.scene.add(instance.group);
+    this.sceneImg.src = instance.imageUrl;
+    instance.init((msg, level = 'info') => this.addLog(msg, level));
 
     this.paperBadgeEl.textContent = instance.badge;
     this.sceneTitleEl.textContent = instance.title;
@@ -204,19 +209,17 @@ class IoTSimulatorApp {
     this.buildPinMarkers(instance);
     instance.renderControls(this.controlsBoxEl);
 
-    this.selectStep(5, false);
-    const preset = instance.getCameraPreset('overview');
-    this.moveCamera(preset.pos, preset.target);
+    this.resetCamera();
+    this.showStepCard(1);
     this.updateHUD();
   }
 
-  private buildStepsList(instance: IoTScene): void {
-    const steps = instance.getSteps();
+  private buildStepsList(instance: PhotorealScene): void {
     this.stepsListEl.innerHTML = '';
-    steps.forEach((s) => {
+    instance.getSteps().forEach((s) => {
       const btn = document.createElement('button');
-      btn.className = 'step-item';
       btn.type = 'button';
+      btn.className = 'step-item';
       btn.dataset.step = String(s.step);
       btn.innerHTML = `<span class="step-circle">${s.step}</span><span>${s.title}</span>`;
       btn.addEventListener('click', () => {
@@ -227,69 +230,81 @@ class IoTSimulatorApp {
     });
   }
 
-  private buildPinMarkers(instance: IoTScene): void {
+  private buildPinMarkers(instance: PhotorealScene): void {
     this.pinLayer.innerHTML = '';
-    this.pinElements = [];
     instance.getHotspots().forEach((h) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'pin-marker';
+      const align = h.align || 'center';
+      btn.className = `pin-marker align-${align}`;
+      btn.dataset.step = String(h.step);
+      btn.style.left = `${(h.x * 100).toFixed(2)}%`;
+      btn.style.top = `${(h.y * 100).toFixed(2)}%`;
       btn.innerHTML = `<span class="pin-num">${h.step}</span><span>${h.label}</span>`;
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
         this.stopAutoplay();
         this.selectStep(h.step, true);
       });
       this.pinLayer.appendChild(btn);
-      this.pinElements.push({ el: btn, step: h.step, pos: h.position.clone() });
     });
   }
 
-  private selectStep(step: number, focusCamera: boolean): void {
+  private showStepCard(step: number): void {
     if (!this.activeScene) return;
-    this.currentStep = step;
-    this.activeScene.setAssemblyStep(step);
-
     const steps = this.activeScene.getSteps();
-    const info = steps.find((s) => s.step === step) || steps[steps.length - 1];
-
-    this.stepsListEl.querySelectorAll<HTMLButtonElement>('.step-item').forEach((el) => {
-      const st = parseInt(el.dataset.step || '1', 10);
-      el.classList.toggle('active', st === step);
-      el.classList.toggle('done', st < step);
-    });
-
+    const info = steps.find((s) => s.step === step) || steps[0];
     this.stepChipEl.textContent = `ADIM ${info.step}/${steps.length}`;
     this.stepCardTitleEl.textContent = info.title;
     this.stepCardWhereEl.textContent = info.where;
     this.stepCardDescEl.textContent = info.description;
+  }
 
-    this.pinElements.forEach((p) => {
-      p.el.classList.toggle('active', p.step === step);
+  private selectStep(step: number, focusCamera: boolean): void {
+    if (!this.activeScene) return;
+    this.activeStep = step;
+    this.showStepCard(step);
+
+    this.stepsListEl.querySelectorAll<HTMLButtonElement>('.step-item').forEach((el) => {
+      el.classList.toggle('active', parseInt(el.dataset.step || '0', 10) === step);
     });
 
-    if (focusCamera) {
-      this.moveCamera(info.cameraPos, info.cameraTarget);
+    this.pinLayer.querySelectorAll<HTMLButtonElement>('.pin-marker').forEach((el) => {
+      el.classList.toggle('active', parseInt(el.dataset.step || '0', 10) === step);
+    });
+
+    const info = this.activeScene.getSteps().find((s) => s.step === step);
+    if (focusCamera && info) {
+      this.targetZoom = info.zoom;
+      this.targetPanX = (0.5 - info.focusX) * 100 * (info.zoom * 0.55);
+      this.targetPanY = (0.5 - info.focusY) * 100 * (info.zoom * 0.55);
     }
+  }
+
+  private resetCamera(): void {
+    this.stopAutoplay();
+    this.activeStep = 0;
+    this.targetZoom = 1.0;
+    this.targetPanX = 0;
+    this.targetPanY = 0;
+    this.stepsListEl.querySelectorAll('.step-item').forEach((el) => el.classList.remove('active'));
+    this.pinLayer.querySelectorAll('.pin-marker').forEach((el) => el.classList.remove('active'));
   }
 
   private startAutoplay(): void {
     this.stopAutoplay();
     let step = 1;
     this.selectStep(step, true);
-    this.addLog('Adım adım gerçekçi kurulum animasyonu başlatıldı.', 'info');
+    this.addLog('Adım adım gerçekçi kurulum turu başlatıldı.', 'info');
     this.autoplayTimer = window.setInterval(() => {
       step++;
       if (step > 5) {
-        this.stopAutoplay();
-        if (this.activeScene) {
-          const preset = this.activeScene.getCameraPreset('overview');
-          this.moveCamera(preset.pos, preset.target);
-        }
-        this.addLog('Kurulum tamamlandı! Canlı sensör simülasyonu hazır.', 'ok');
+        this.resetCamera();
+        this.addLog('Kurulum turu tamamlandı! Canlı sensörleri test edebilirsin.', 'ok');
         return;
       }
       this.selectStep(step, true);
-    }, 2600);
+    }, 2800);
   }
 
   private stopAutoplay(): void {
@@ -297,11 +312,6 @@ class IoTSimulatorApp {
       window.clearInterval(this.autoplayTimer);
       this.autoplayTimer = null;
     }
-  }
-
-  private moveCamera(pos: [number, number, number], target: [number, number, number]): void {
-    this.desiredCamPos = new THREE.Vector3(...pos);
-    this.desiredTarget = new THREE.Vector3(...target);
   }
 
   private addLog(msg: string, level: 'info' | 'ok' | 'warn' | 'critical' = 'info'): void {
@@ -314,29 +324,6 @@ class IoTSimulatorApp {
     while (this.eventLogEl.children.length > 14) {
       this.eventLogEl.removeChild(this.eventLogEl.lastChild!);
     }
-  }
-
-  private updatePins(): void {
-    const w = this.container.clientWidth;
-    const h = this.container.clientHeight;
-    const tmp = new THREE.Vector3();
-
-    this.pinElements.forEach((p) => {
-      if (p.step > this.currentStep) {
-        p.el.style.display = 'none';
-        return;
-      }
-      tmp.copy(p.pos).project(this.camera);
-      if (tmp.z > 1) {
-        p.el.style.display = 'none';
-        return;
-      }
-      const x = (tmp.x * 0.5 + 0.5) * w;
-      const y = (-tmp.y * 0.5 + 0.5) * h;
-      p.el.style.display = 'inline-flex';
-      p.el.style.left = `${x}px`;
-      p.el.style.top = `${y}px`;
-    });
   }
 
   private updateHUD(): void {
@@ -382,7 +369,6 @@ class IoTSimulatorApp {
     const h = this.chartCanvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Grid lines
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
     ctx.lineWidth = 1;
     for (let i = 1; i <= 3; i++) {
@@ -402,7 +388,7 @@ class IoTSimulatorApp {
       s.values.forEach((v, idx) => {
         const x = (idx / (s.values.length - 1)) * w;
         const norm = Math.max(0, Math.min(1, (v - minVal) / range));
-        const y = h - 6 - norm * (h - 12);
+        const y = h - 5 - norm * (h - 10);
         if (idx === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       });
@@ -410,25 +396,38 @@ class IoTSimulatorApp {
     });
   }
 
-  private animate = (): void => {
-    requestAnimationFrame(this.animate);
-    const dt = Math.min(this.clock.getDelta(), 0.05);
-    const elapsed = this.clock.elapsedTime;
+  private loop = (now: number): void => {
+    requestAnimationFrame(this.loop);
+    const dt = Math.min((now - this.lastTime) / 1000, 0.05);
+    this.lastTime = now;
+    this.elapsed += dt;
 
-    if (this.desiredCamPos && this.desiredTarget) {
-      this.camera.position.lerp(this.desiredCamPos, Math.min(1, dt * 4.5));
-      this.controls.target.lerp(this.desiredTarget, Math.min(1, dt * 4.5));
-      if (this.camera.position.distanceTo(this.desiredCamPos) < 0.08) {
-        this.desiredCamPos = null;
-        this.desiredTarget = null;
-      }
-    }
-
-    this.controls.update();
+    // Smooth camera spring interpolation
+    const k = Math.min(1, dt * 6.5);
+    this.camZoom += (this.targetZoom - this.camZoom) * k;
+    this.camPanX += (this.targetPanX - this.camPanX) * k;
+    this.camPanY += (this.targetPanY - this.camPanY) * k;
+    this.tiltX += (this.targetTiltX - this.tiltX) * Math.min(1, dt * 5);
+    this.tiltY += (this.targetTiltY - this.tiltY) * Math.min(1, dt * 5);
 
     if (this.activeScene) {
-      this.activeScene.update(dt, elapsed);
-      this.updatePins();
+      this.activeScene.update(dt, this.elapsed);
+
+      const shake = this.activeScene.getShakeOffset();
+      this.cameraEl.style.transform =
+        `translate3d(${shake.x.toFixed(1)}px, ${shake.y.toFixed(1)}px, 0) ` +
+        `rotateX(${this.tiltX.toFixed(2)}deg) rotateY(${this.tiltY.toFixed(2)}deg) ` +
+        `translate(${this.camPanX.toFixed(2)}%, ${this.camPanY.toFixed(2)}%) ` +
+        `scale(${this.camZoom.toFixed(3)})`;
+
+      this.sceneImg.style.filter = this.activeScene.getImageFilter();
+
+      // Draw 60 FPS Canvas VFX
+      this.syncCanvasSize();
+      const cw = this.vfxCanvas.width;
+      const ch = this.vfxCanvas.height;
+      this.vfxCtx.clearRect(0, 0, cw, ch);
+      this.activeScene.drawVfx(this.vfxCtx, cw, ch, this.elapsed, this.activeStep);
     }
 
     this.hudTimer += dt;
@@ -436,9 +435,7 @@ class IoTSimulatorApp {
       this.hudTimer = 0;
       this.updateHUD();
     }
-
-    this.renderer.render(this.scene, this.camera);
   };
 }
 
-new IoTSimulatorApp();
+new PhotorealIoTApp();

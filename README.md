@@ -23,13 +23,16 @@ python presentation/validate_pptx.py
 
 ---
 
-## 2. Canlı 3D Web Simülasyonu (Docker Gerektirmez!)
+## 2. Canlı Fotogerçekçi 3D Web Simülasyonu (Composer / PHP / Docker Gerektirmez!)
 
-### Canlı Sunucuya Doğrudan Yükleme (`canli-sunucu/`)
-`canli-sunucu/` klasörü tamamen **statik HTML + CSS + JS** üretim çıktısıdır (`vite.config.ts` içinde `base: './'` tanımlıdır). Docker veya Node.js sunucusu gerektirmez:
+### FTP ile Canlı Sunucuya Doğrudan Yükleme (`canli-sunucu/`)
+`canli-sunucu/` klasörü **%100 saf statik HTML + CSS + JS + Stüdyo 3D Görseller** içerir (`vite.config.ts` içinde `base: './'` tanımlıdır). **Composer, PHP, Node.js veya Docker gerektirmez:**
 
-1. `canli-sunucu/` klasörünün içindeki tüm dosyaları (`index.html` ve `assets/`) FTP/SFTP, cPanel Dosya Yöneticisi, Nginx veya Apache üzerindeki hedef klasöre (ör. `/var/www/html/iot/` veya `public_html/`) yükleyin.
-2. Tarayıcıdan doğrudan açın — hem ana dizinde (`/`) hem alt klasörde (`/iot/`) sorunsuz çalışır.
+1. FileZilla / FTP veya cPanel Dosya Yöneticisi ile `canli-sunucu/` klasörünün içindeki tüm dosyaları (`index.html`, `assets/`, `scenes/`) sunucundaki `public_html/` (veya `public_html/iot/` gibi herhangi bir alt klasör) içine at.
+2. Tarayıcıdan site adresini aç — doğrudan 60 FPS çalışır.
+
+### Bilgisayarda Tek Tıkla Açma
+Klasördeki `Baslat_3D_Simulasyon.bat` dosyasına çift tıklaman yeterli (`http://localhost:8080` otomatik açılır).
 
 ### Yerelde Geliştirme ve Derleme (`web/`)
 ```bash

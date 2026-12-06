@@ -3,9 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>IoT Afet Erken Uyarı Sistemleri — Canlı 3D Kurulum ve Simülasyon</title>
-    <script type="module" crossorigin src="./assets/index-Dr1rdVo3.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-excaUaJn.css">
+    <title>IoT Afet Erken Uyarı Sistemleri — Fotogerçekçi 3D Kurulum ve Canlı Simülasyon</title>
+    <script type="module" crossorigin src="./assets/index-BVZfqW3W.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DbXPKix0.css">
   </head>
   <body>
     <div id="app">
@@ -14,21 +14,21 @@
         <div class="brand">
           <div class="brand-dot"></div>
           <div>
-            <h1>IoT Afet Erken Uyarı — Canlı 3D Simülasyon</h1>
+            <h1>IoT Afet Erken Uyarı — Fotogerçekçi 3D Simülasyon</h1>
             <p class="brand-sub">3 Makalenin Gerçekçi Kurulum Aşamaları ve Canlı Sensör Gösterimi • Ömer Yıldırım</p>
           </div>
         </div>
 
         <nav class="project-tabs" aria-label="Projeler">
-          <button class="tab-btn active" data-scene="flood">
+          <button class="tab-btn active" data-scene="flood" type="button">
             <span class="tab-badge teal">1</span>
             <span>Sel &amp; Su Seviyesi</span>
           </button>
-          <button class="tab-btn" data-scene="earthquake">
+          <button class="tab-btn" data-scene="earthquake" type="button">
             <span class="tab-badge amber">2</span>
             <span>Deprem (PLUM)</span>
           </button>
-          <button class="tab-btn" data-scene="wildfire">
+          <button class="tab-btn" data-scene="wildfire" type="button">
             <span class="tab-badge crimson">3</span>
             <span>Orman Yangını</span>
           </button>
@@ -38,21 +38,29 @@
         </nav>
       </header>
 
-      <!-- Main 3D Viewport + HUD -->
-      <main class="stage">
-        <div id="canvas-container"></div>
-        <div id="pin-layer" aria-hidden="true"></div>
+      <!-- Main Interactive Photorealistic Stage + HUD -->
+      <main class="stage" id="stage">
+        <!-- Interactive Pan/Zoom/3D-Parallax Viewport -->
+        <div class="viewport-outer" id="viewport-outer">
+          <div class="diorama-camera" id="diorama-camera">
+            <div class="diorama-frame" id="diorama-frame">
+              <img id="scene-img" class="scene-img" alt="IoT 3D Stüdyo Sahnesi" draggable="false" />
+              <canvas id="vfx-canvas" class="vfx-canvas"></canvas>
+              <div id="pin-layer" class="pin-layer"></div>
+            </div>
+          </div>
+        </div>
 
-        <!-- Alert Banner -->
+        <!-- Top Center Live Alert Banner -->
         <div id="alert-banner" class="alert-banner hidden">
           <span class="alert-pulse"></span>
-          <div>
+          <div class="alert-text">
             <strong id="alert-title">UYARI</strong>
             <span id="alert-msg"></span>
           </div>
         </div>
 
-        <!-- Left Panel: Step-by-step Realistic Assembly -->
+        <!-- Left Panel: Step-by-Step Realistic Setup -->
         <aside class="hud-panel left-panel" id="left-panel">
           <div class="panel-header">
             <div>
@@ -64,14 +72,14 @@
 
           <div class="mode-actions">
             <button id="btn-autoplay" class="btn primary" type="button">▶ Kurulumu Oynat</button>
-            <button id="btn-show-all" class="btn secondary" type="button">Tümünü Göster</button>
+            <button id="btn-show-all" class="btn secondary" type="button">Genel Görünüm</button>
           </div>
 
           <div class="steps-list" id="steps-list"></div>
 
           <div class="active-step-card" id="active-step-card">
             <div class="step-card-head">
-              <span class="step-chip" id="step-chip">ADIM 5/5</span>
+              <span class="step-chip" id="step-chip">ADIM 1/5</span>
               <strong id="step-card-title"></strong>
             </div>
             <p id="step-card-where" class="step-meta"></p>
@@ -86,34 +94,29 @@
             <span class="status-pill normal" id="status-pill">NORMAL</span>
           </div>
 
-          <!-- Dynamic Controls injected per scene -->
           <div class="controls-box" id="controls-box"></div>
-
-          <!-- Live Telemetry Metrics Grid -->
           <div class="metrics-grid" id="metrics-grid"></div>
 
-          <!-- Real-time Canvas Chart -->
           <div class="chart-box">
             <div class="chart-header">
               <span id="chart-label">Anlık Sensör Grafiği</span>
               <span id="chart-unit" class="chart-unit"></span>
             </div>
-            <canvas id="telemetry-chart" width="280" height="96"></canvas>
+            <canvas id="telemetry-chart" width="256" height="82"></canvas>
           </div>
 
-          <!-- Live Event Log -->
           <div class="log-box">
             <div class="log-title">Canlı Paket &amp; Uyarı Akışı</div>
             <div id="event-log" class="event-log"></div>
           </div>
         </aside>
 
-        <!-- Bottom Camera Controls -->
+        <!-- Bottom Floating Toolbar -->
         <div class="camera-bar">
-          <button class="cam-btn active" data-cam="overview" type="button">Genel Görünüm</button>
-          <button class="cam-btn" data-cam="closeup" type="button">Sensör Yakın Çekim</button>
-          <button class="cam-btn" data-cam="network" type="button">Ağ &amp; Veri Akışı</button>
-          <button class="cam-btn" id="btn-autorotate" type="button">Otomatik Dönüş: Açık</button>
+          <button class="cam-btn active" id="btn-cam-overview" type="button">Genel Görünüm</button>
+          <button class="cam-btn" id="btn-cam-zoom" type="button">Yakın Çekim (1.8×)</button>
+          <button class="cam-btn" id="btn-parallax" type="button">3D Derinlik: Açık</button>
+          <button class="cam-btn" id="btn-toggle-hud" type="button">Panelleri Gizle</button>
         </div>
       </main>
 
