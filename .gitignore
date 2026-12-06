@@ -1,0 +1,14 @@
+# Dependencies
+node_modules/
+presentation/node_modules/
+web/node_modules/
+
+# Build output (tracked static copy lives in canli-sunucu/)
+web/dist/
+
+# Office lock files & temp files
+~$*.pptx
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
