@@ -183,13 +183,13 @@ window.IoTSim.FloodScene = class FloodScene {
         maskImage: 'none',
       };
     }
-    const liftY = -(rise * 9.5);
+    const liftY = -(rise * 13.5);
     const swayX = Math.sin(elapsed * 1.35) * 1.15;
-    const opacity = Math.min(0.92, 0.28 + rise * 0.64);
-    const depthOpacity = Math.min(0.85, rise * 0.85);
-    // Su alttan yukarı fiziksel olarak yükselir (orta seviyede köprü ayağı yarı batık, yüksekte üst tablaya kadar!)
-    const solidTop = (18 + rise * 48).toFixed(1);
-    const fadeTop = (28 + rise * 50).toFixed(1);
+    const opacity = Math.min(0.95, 0.22 + rise * 0.73);
+    const depthOpacity = Math.min(0.88, rise * 0.88);
+    // Normalde köprü ayağı kuru görünür; taşkında su alt kayaları ve ultrasonik sensörün alt yarısını kaplar!
+    const solidTop = (12 + rise * 58).toFixed(1);
+    const fadeTop = (22 + rise * 60).toFixed(1);
     return {
       opacity: opacity.toFixed(3),
       depthOpacity: depthOpacity.toFixed(3),
@@ -275,11 +275,11 @@ window.IoTSim.FloodScene = class FloodScene {
     }
     ctx.restore();
 
-    // 2. Ultrasonik akustik sonar dalgaları (sensörden yükselen gerçek su yüzeyine!)
+    // 2. Ultrasonik akustik sonar dalgaları (sensör yarı suya batınca halkalar su temas noktasında sıkışır!)
     const sx = w * 0.415;
-    const sy = h * 0.608;
-    const liveWaterY = h * (0.745 - rise * 0.108);
-    const span = Math.max(12, liveWaterY - sy);
+    const sy = h * 0.592;
+    const liveWaterY = h * (0.745 - rise * 0.155);
+    const span = Math.max(8, liveWaterY - sy);
 
     ctx.save();
     for (let i = 0; i < 4; i++) {
