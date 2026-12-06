@@ -9,7 +9,8 @@ window.IoTSim.FloodScene = class FloodScene {
     this.title = 'IoT Sel ve Su Seviyesi İstasyonu';
     this.paperRef = 'Pahuriray & Cerna (IJCSMC, 2025) • 44 Çalışma PRISMA İncelemesi';
     this.imageUrl = 'scenes/flood_3d.jpg';
-    this.overlayImageUrl = 'scenes/flood_3d_high.jpg';
+    this.midImageUrl = 'scenes/flood_3d_mid.jpg';
+    this.highImageUrl = 'scenes/flood_3d_high.jpg';
 
     this.onLog = () => {};
     this.waterLevel = 1.45;
@@ -166,20 +167,23 @@ window.IoTSim.FloodScene = class FloodScene {
   }
 
   /**
-   * Fotogerçekçi yüksek su görselini (flood_3d_high.jpg) su seviyesine göre
-   * alttan yukarı yumuşak geçişle ortaya çıkarır — sıfır yapay poligon!
+   * 3 aşamalı pürüzsüz yükselen su geçişi:
+   * 0.5m..2.35m -> flood_3d.jpg -> flood_3d_mid.jpg
+   * 2.35m..4.2m -> flood_3d_mid.jpg -> flood_3d_high.jpg
    */
-  getOverlayStyle() {
+  getOverlayStyles() {
     const rise = Math.max(0, Math.min(1, (this.waterLevel - 0.5) / 3.7));
-    if (rise <= 0.01) {
-      return { opacity: 0, maskImage: 'none' };
+    if (rise <= 0.5) {
+      const t = rise / 0.5;
+      return {
+        midOpacity: t.toFixed(3),
+        highOpacity: '0',
+      };
     }
-    const opacity = Math.min(1, Math.pow(rise, 0.78));
-    const revealPct = (16 + rise * 48).toFixed(1);
-    const fadeEndPct = (40 + rise * 44).toFixed(1);
+    const t2 = (rise - 0.5) / 0.5;
     return {
-      opacity: opacity.toFixed(3),
-      maskImage: `linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,1) ${revealPct}%, rgba(0,0,0,0) ${fadeEndPct}%)`,
+      midOpacity: '1',
+      highOpacity: t2.toFixed(3),
     };
   }
 
